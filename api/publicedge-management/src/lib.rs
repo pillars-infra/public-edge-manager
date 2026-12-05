@@ -239,6 +239,8 @@ pub fn desired(current: &Value, action: &str, p: &Value) -> Result<Value, String
         }
         _ => {}
     }
+    // Restore input is untrusted JSON: prove section shapes before mutable indexing.
+    validate(&out)?;
     if let Some(m) = out["model"].as_object_mut() {
         for v in m.values_mut() {
             if let Some(n) = integer(v) {
@@ -349,5 +351,30 @@ mod identifier_tests {
         }
         assert!(identifier(&json!("old-revision-opaque")));
         assert!(identifier(&json!("界".repeat(256))));
+    }
+}
+
+#[cfg(test)]
+mod malformed_backup_tests {
+    use super::*;
+    #[test]
+    fn malformed_restore_fails_without_indexing_panic() {
+        let empty = json!({"model":{},"routes":{},"services":{}});
+        for bad in [
+            json!([null, null]),
+            Value::Null,
+            json!(42),
+            json!("invalid"),
+            json!({"model":[],"routes":{},"services":{}}),
+            json!({"model":{},"routes":{},"services":{"test.example.":[]}}),
+        ] {
+            let p = json!({"backup":{"schemaVersion":"public-edge.dev/api-runtime-backup/v1","target":{"uid":"0","revision":"0"},"runtime":bad}});
+            let result = std::panic::catch_unwind(|| desired(&empty, "runtime.restore", &p));
+            assert!(result.is_ok(), "restore input must not panic");
+            assert!(
+                result.unwrap().is_err(),
+                "invalid runtime must fail validation"
+            );
+        }
     }
 }
