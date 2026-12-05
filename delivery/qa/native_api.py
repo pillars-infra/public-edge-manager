@@ -36,8 +36,10 @@ def wait(fn,limit=40):
   except Exception as e:last=e;time.sleep(.5)
  raise AssertionError(str(last))
 def serial():
+ serial_context=ssl.create_default_context(cafile=str(private/'ca.crt'))
+ serial_context.minimum_version=ssl.TLSVersion.TLSv1_3
  with socket.create_connection(('127.0.0.1',18543),timeout=3) as s:
-  with context.wrap_socket(s,server_hostname='localhost') as t:return int(t.getpeercert()['serialNumber'],16)
+  with serial_context.wrap_socket(s,server_hostname='localhost') as t:return int(t.getpeercert()['serialNumber'],16)
 try:
  nodes=json.loads(kube('get','nodes','-o','json').stdout)['items'];assert len(nodes)==1 and nodes[0]['metadata']['name']=='pillars-infra-acceptance-control-plane','wrong lab identity'
  ip=next(x['address'] for x in nodes[0]['status']['addresses'] if x['type']=='InternalIP')
