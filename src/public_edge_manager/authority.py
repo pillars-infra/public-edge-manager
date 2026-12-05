@@ -116,6 +116,7 @@ RECORDS_FILE = os.getenv("RECORDS_FILE", "")
 RUNTIME_FILE = os.getenv("RUNTIME_FILE", "")
 RECORDS_DIGEST = ""
 RUNTIME_MODEL = {}
+EXPLICIT_SERVICE_WITHDRAWAL = False
 BUNDLE_FRESHNESS_FILE = os.getenv("BUNDLE_FRESHNESS_FILE", "")
 BUNDLE_MAX_AGE_SECONDS = max(300, int(os.getenv("BUNDLE_MAX_AGE_SECONDS", "86400")))
 
@@ -162,7 +163,7 @@ def reload_nameservers():
 
 def reload_records():
     """Atomically accept a projected ConfigMap update; retain last good data on error."""
-    global RECORDS_DIGEST, SERVICE_DEFINITIONS, SERVICES, AUTHORITY_ZONES, EXTERNAL_RECORDS, RUNTIME_MODEL
+    global RECORDS_DIGEST, SERVICE_DEFINITIONS, SERVICES, AUTHORITY_ZONES, EXTERNAL_RECORDS, RUNTIME_MODEL, EXPLICIT_SERVICE_WITHDRAWAL
     if not RECORDS_FILE:
         return False
     try:
@@ -181,6 +182,8 @@ def reload_records():
         digest = hashlib.sha256(raw + b"\0" + runtime_raw).hexdigest()
         if digest == RECORDS_DIGEST:
             return False
+        if not isinstance(payload["services"], dict) or any(not isinstance(runtime.get(section), dict) for section in ("services", "routes", "model")):
+            raise ValueError("record services and runtime sections must be objects")
         definitions = dict(payload["services"])
         for name, definition in runtime.get("services", {}).items():
             fqdn = f"{name.rstrip('.').lower()}."
@@ -194,7 +197,8 @@ def reload_records():
                     definition["paths"] = paths
         zones = payload["zones"]
         external = payload["externalRecords"]
-        if not isinstance(definitions, dict) or not definitions or not isinstance(zones, list) or not isinstance(external, dict):
+        explicit_withdrawal = not definitions and bool(payload["services"]) and any(value is None for value in runtime["services"].values())
+        if (not definitions and not explicit_withdrawal) or not isinstance(zones, list) or not isinstance(external, dict):
             raise ValueError("invalid record configuration")
         services = {name: definition["service"] for name, definition in definitions.items()}
         authority_zones = sorted({f"{str(zone).rstrip('.').lower()}." for zone in zones if str(zone).strip()}, key=len, reverse=True)
@@ -227,6 +231,7 @@ def reload_records():
                 if SERVICE_DEFINITIONS.get(name) == definition
             }
             previous_health = {service: HEALTH[service] for service in unchanged_services if service in HEALTH}
+            EXPLICIT_SERVICE_WITHDRAWAL = explicit_withdrawal
             SERVICE_DEFINITIONS = definitions
             SERVICES = services
             AUTHORITY_ZONES = authority_zones
@@ -1792,7 +1797,7 @@ def main():
                     raise RuntimeError(f"external TXT {name} must fit in one DNS character-string")
             else:
                 ipaddress.IPv6Address(item["value"])
-    if not SERVICE_DEFINITIONS:
+    if not SERVICE_DEFINITIONS and not EXPLICIT_SERVICE_WITHDRAWAL:
         raise RuntimeError("SERVICES_JSON must configure at least one public service")
     if not NAMESERVERS:
         raise RuntimeError("NAMESERVERS must configure at least one authoritative nameserver")
