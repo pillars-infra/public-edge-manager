@@ -77,3 +77,18 @@ class RuntimeLifecycleTest(unittest.TestCase):
         observations=json.loads(out.getvalue())['diagnostics']['observations']
         self.assertEqual([x['observation'] for x in observations],['Stale','Fresh'])
         self.assertFalse(observations[1]['transport']['https']['reachable'])
+
+    def test_restore_corrupt_backup_never_calls_api(self):
+        args=argparse.Namespace(command='runtime-restore',file='-',apply=False,expected_resource_version=None)
+        with patch.object(edgectl.sys,'stdin',io.StringIO('{broken')), patch.object(edgectl,'api') as api:
+            with self.assertRaises(ValueError): edgectl.runtime_change(args)
+            api.assert_not_called()
+
+    def test_export_only_runtime_and_identity(self):
+        obj={'metadata':{'uid':'owner','resourceVersion':'42'},'data':{'runtime.json':'{}','notRuntime':'excluded'}}
+        runtime={'services':{},'model':{},'routes':{}}
+        with patch.object(edgectl,'load_runtime',return_value=(obj,runtime)), patch.object(edgectl,'api') as api, redirect_stdout(io.StringIO()) as out:
+            edgectl.runtime_export(None)
+        api.assert_not_called()
+        self.assertEqual(set(json.loads(out.getvalue())),{'schemaVersion','target','runtime'})
+        self.assertNotIn('notRuntime',out.getvalue())
