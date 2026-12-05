@@ -21,7 +21,7 @@ def auth_config(token):return json.dumps({'tokens':[{'sha256':hashlib.sha256(tok
 put('operator.token',operator);put('reader.token',reader);put('auth.json',auth_config(operator))
 run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-keyout',str(private/'ca.key'),'-out',str(private/'ca.crt'),'-days','1','-subj','/CN=Pillars synthetic acceptance CA','-addext','basicConstraints=critical,CA:TRUE','-addext','keyUsage=critical,keyCertSign,cRLSign','-addext','subjectKeyIdentifier=hash'])
 issue(2)
-context=ssl.create_default_context(cafile=str(private/'ca.crt'));context.minimum_version=ssl.TLSVersion.TLSv1_3
+context=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT);context.load_verify_locations(cafile=str(private/'ca.crt'));context.minimum_version=ssl.TLSVersion.TLSv1_3
 base='https://127.0.0.1:18543'
 def call(path='/v1/status',token=operator,expected=200):
  req=urllib.request.Request(base+path,headers={'Authorization':'Bearer '+token})
