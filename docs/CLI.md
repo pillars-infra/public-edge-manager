@@ -29,6 +29,10 @@ The JSON response contains:
 - `edges`: derived `PublicEdge` specifications and status;
 - `gateways`: labelled public-edge Gateways and their current conditions.
 
+If Gateway API is not installed, status still returns runtime and PublicEdge data
+with the unavailable Gateway resource listed in `unavailableResources`. Permission
+errors are reported as errors, rather than as an empty healthy result.
+
 Run this before and after every mutation. A successful ConfigMap write does not
 by itself prove that a service is externally reachable.
 
@@ -53,6 +57,10 @@ The domain is normalized to lower case with a trailing dot. `--class` defaults
 to `web`, `--probe-path` defaults to `/`, and an omitted
 `--accepted-statuses` uses the controller's default success policy.
 
+Invalid DNS names, probe paths, probe hostnames and HTTP status codes are rejected
+before state is changed. A resourceVersion conflict fails without overwriting
+another operator; inspect status and retry the intended change.
+
 Remove the runtime registration:
 
 ```sh
@@ -70,8 +78,9 @@ $EDGECLI model-set latencyPenaltyCap 40
 $EDGECLI model-unset latencyPenaltyCap
 ```
 
-The value is parsed as JSON when possible, so `12`, `true`, arrays, and objects
-are stored as their JSON types. The current authority reads these runtime keys:
+Only the model keys below are accepted. Values must be nonnegative JSON integers;
+`latencyDivisorMs` must be positive. Booleans, objects, strings and unknown keys
+are rejected before any Kubernetes request. The current authority reads these keys:
 
 | Key | Default | Effect |
 | --- | ---: | --- |
@@ -129,3 +138,51 @@ its Kubernetes ServiceAccount token and CA bundle.
 5. Undo an unsuccessful experiment with the matching `delete` or `unset`
    command.
 6. Reconcile successful long-lived changes into GitOps values.
+
+Existing images that do not include the console-script entry point can run the
+same CLI as `python3 -m public_edge_manager.edgectl` inside the CLI pod. New images
+include the `edgectl` command directly. This does not add local kubeconfig support;
+cluster operations still run using the dedicated least-privilege ServiceAccount.
+
+## Runtime recovery and diagnostics
+
+`service-delete DOMAIN` records a tombstone that suppresses a chart-defined
+service. `service-reset DOMAIN` removes the runtime override or tombstone and
+restores that domain's chart definition, if one exists. Explicitly withdrawing
+all chart services keeps the authority running with no service answers, including
+after restart. Zone authority records remain available.
+
+`doctor --max-age-seconds 90` reports observation age independently of transport
+and service health. A fresh observation may report failed transport or a failed
+backend; a stale observation must not be interpreted as current availability.
+
+Export runtime intent to a private file (no Kubernetes Secret or service account
+credential is fetched by this command):
+
+```sh
+umask 077
+$EDGECLI runtime-export > runtime-backup.json
+```
+
+Restore uses a preview followed by an explicit apply against the current UID and
+resourceVersion. With `kubectl exec`, use `-i` and stdin for a backup on the caller's
+machine; a file path is resolved inside the CLI container. The backup target UID,
+namespace and ConfigMap name must match the live object. Supply the preview's
+resourceVersion to `runtime-restore - --apply --expected-resource-version RV`.
+A changed resourceVersion rejects the write; preview again instead of blindly
+retrying. Invalid backup JSON never changes the ConfigMap. Restore can repair a
+malformed current runtime document after validating the backup and object identity.
+
+`runtime-reset --section services|model|routes|all` also defaults to preview.
+Applying requires both `--expected-configmap-uid UID` and
+`--expected-resource-version RV` from the preview. Reset removes overrides;
+resetting services can therefore restore chart defaults rather than withdraw them.
+
+An API write acknowledgment proves persisted intent only. The authority reads a
+projected ConfigMap file, so consumer convergence can follow roughly one to two
+minutes later on the tested K3s cluster. Verify UDP/TCP DNS and discovery results.
+Routes are discovery metadata; these commands do not program Linux routes or BGP.
+Before an upgrade export intent and record its identity; after upgrade read it
+back and verify consumers. The chart keeps the runtime ConfigMap on uninstall,
+but deleting its namespace or the ConfigMap destroys that state. Full product
+uninstall/reinstall still requires separate qualification.
