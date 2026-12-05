@@ -40,6 +40,7 @@ class AuthorityTests(unittest.TestCase):
         authority.RECORDS_DIGEST = ""
         authority.RUNTIME_FILE = ""
         authority.RUNTIME_MODEL = {}
+        authority.EXPLICIT_SERVICE_WITHDRAWAL = False
         authority.NAMESERVERS_FILE = ""
         authority.NAMESERVERS_DIGEST = ""
         authority.SERVICE_DEFINITIONS = {
@@ -171,6 +172,24 @@ class AuthorityTests(unittest.TestCase):
             stream.flush()
             self.assertFalse(authority.reload_records())
             self.assertIn("app.example.com.", authority.SERVICES)
+
+    def test_last_service_tombstone_withdraws_and_survives_reload(self):
+        with tempfile.NamedTemporaryFile(mode="w+", encoding="utf-8") as records, tempfile.NamedTemporaryFile(mode="w+", encoding="utf-8") as runtime:
+            authority.RECORDS_FILE, authority.RUNTIME_FILE = records.name, runtime.name
+            json.dump({"services": authority.SERVICE_DEFINITIONS, "zones": ["example.com."], "externalRecords": {}}, records)
+            json.dump({"services": {"app.example.com.": None}}, runtime)
+            records.flush(); runtime.flush()
+            self.assertTrue(authority.reload_records())
+            self.assertEqual(authority.SERVICES, {})
+            self.assertTrue(authority.EXPLICIT_SERVICE_WITHDRAWAL)
+            self.assertEqual(authority.AUTHORITY_ZONES, ["example.com."])
+            authority.RECORDS_DIGEST = ""  # process restart rereads the same durable intent
+            self.assertTrue(authority.reload_records())
+            self.assertEqual(authority.SERVICES, {})
+            runtime.seek(0); runtime.truncate(); runtime.write('{"services":{}}'); runtime.flush()
+            self.assertTrue(authority.reload_records())
+            self.assertIn("app.example.com.", authority.SERVICES)
+            self.assertFalse(authority.EXPLICIT_SERVICE_WITHDRAWAL)
 
     def test_runtime_overlay_registers_service_routes_and_model_without_git_values(self):
         with tempfile.NamedTemporaryFile(mode="w+", encoding="utf-8") as records, \
