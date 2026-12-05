@@ -61,7 +61,7 @@ jobs:
           helm template public-edge-manager . -f tests/transfer-topology-values.yaml >/dev/null
           helm template public-edge-manager . -f examples/values-example.yaml >/dev/null
           rendered=$(helm template public-edge-manager . -f examples/values-example.yaml)
-          if printf '%s\n' "$rendered" | grep -q -E 'edge-authority-a|192\.0\.2\.|10\.0\.0\.'; then
+          if grep -q -E 'edge-authority-a|192\.0\.2\.|10\.0\.0\.' <<< "$rendered"; then
             echo 'dynamic mode must not render node inventory or fixed edge addresses'
             exit 1
           fi
