@@ -1,0 +1,11 @@
+{
+  "id": "publicedge",
+  "repository": "pillars-infra/public-edge-manager",
+  "releaseTag": "api-v0.1.0-candidate.1",
+  "sourceCommit": "71562bec634621da149b4f9bcf289568bd186bda",
+  "manifestSHA256": "70af100d066c70eb8b59a6a9983749ffc94a5767059f0613edc8300d09f27d61",
+  "cli": "edgectl",
+  "schemaPath": "api/openapi.yaml",
+  "artifactHubAPI": null,
+  "crateManifest": "api/publicedge-management/Cargo.toml"
+}
