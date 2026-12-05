@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run destructive contract QA only against explicitly isolated loopback fixtures."""
 import argparse, json, os, pathlib, subprocess, sys, urllib.parse, urllib.request, uuid
-p=argparse.ArgumentParser();p.add_argument('--url',required=True);p.add_argument('--schema',default='api/openapi.yaml');p.add_argument('--token-file',required=True);p.add_argument('--expected-target-uid',required=True);p.add_argument('--report-dir',default='qa-report');p.add_argument('--seconds',type=int,default=30);a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--url',required=True);p.add_argument('--schema',default='api/openapi.yaml');p.add_argument('--token-file',required=True);p.add_argument('--expected-target-uid',required=True);p.add_argument('--report-dir',default='qa-report');p.add_argument('--seed',type=int,default=0);p.add_argument('--seconds',type=int,default=30);a=p.parse_args()
 u=urllib.parse.urlparse(a.url)
 if u.scheme not in ('http','https') or u.hostname not in ('127.0.0.1','localhost','::1') or os.environ.get('NETWORK_QA_ISOLATED')!='1':
  p.error('requires loopback URL and NETWORK_QA_ISOLATED=1; never target an existing customer installation')
@@ -17,7 +17,7 @@ r=pathlib.Path(a.report_dir);r.mkdir(parents=True,exist_ok=True);r.chmod(0o700)
 # Use an env placeholder in config, so the token is absent from argv and tracked files.
 config=r/'schemathesis.toml';config.write_text('[auth.openapi.bearerAuth]\nbearer = "${NETWORK_QA_TOKEN}"\n\n[checks.missing_required_header]\nexpected-statuses = [400, 401, 403, 406, 415, 422, 428]\n\n[[operations]]\ninclude-name = "POST /v1/operations"\n[operations.checks.positive_data_acceptance]\nexpected-statuses = ["2xx", "3xx", 401, 403, 404, 409, 412, 429, "5xx"]\n');config.chmod(0o600)
 env=os.environ.copy();env['NETWORK_QA_TOKEN']=token
-cmd=[str(pathlib.Path(sys.executable).with_name('st')),'--config-file',str(config),'run',a.schema,'--url',a.url,'--phases','examples,coverage,fuzzing,stateful','--max-time',str(a.seconds),'--workers','1','--report','junit,json','--report-dir',str(r)]
+cmd=[str(pathlib.Path(sys.executable).with_name('st')),'--config-file',str(config),'run',a.schema,'--url',a.url,'--phases','examples,coverage,fuzzing,stateful','--max-time',str(a.seconds),'--workers','1','--seed',str(a.seed),'--report','junit,json','--report-dir',str(r)]
 def api(method,path,body=None,headers=None):
  h={'Authorization':'Bearer '+token,'Content-Type':'application/json'}|(headers or {})
  req=urllib.request.Request(a.url.rstrip('/')+path,data=None if body is None else json.dumps(body).encode(),method=method,headers=h)
