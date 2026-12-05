@@ -5780,6 +5780,6 @@ entries:
     - https://github.com/re8ch/public-edge-manager
     type: application
     urls:
-    - https://re8ch.github.io/public-edge-manager/public-edge-manager-0.2.0.tgz
+    - https://github.com/pillars-infra/public-edge-manager/releases/download/v0.2.0/public-edge-manager-0.2.0.tgz
     version: 0.2.0
 generated: "2026-11-23T03:49:02.13734406Z"
