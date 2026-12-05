@@ -391,9 +391,17 @@ impl Kube<'_> {
             stderr.take(65537).read_to_end(&mut v).map(|_| v)
         });
         let start = std::time::Instant::now();
+        let mut exited = None;
         let status = loop {
-            if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-                break status;
+            if exited.is_none() {
+                exited = child.try_wait().map_err(|e| e.to_string())?;
+            }
+            if exited.is_some()
+                && output.is_finished()
+                && errors.is_finished()
+                && writer.as_ref().map_or(true, |w| w.is_finished())
+            {
+                break exited.unwrap();
             }
             if start.elapsed() > std::time::Duration::from_secs(30) {
                 #[cfg(unix)]

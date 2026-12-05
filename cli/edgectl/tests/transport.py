@@ -7,10 +7,11 @@ with tempfile.TemporaryDirectory() as tmp:
     original={'metadata':{'uid':'cm-uid','resourceVersion':'10'},'data':{'runtime.json':json.dumps({'services':{'test.example.':{'service':'test','class':'web','probePath':'/'}},'model':{},'routes':{}}),'unrelated':'preserved'}}
     state.write_text(json.dumps(original));mode.write_text('normal')
     fake=root/'kubectl';fake.write_text('''#!/usr/bin/env python3
-import json,os,pathlib,sys,time
+import json,os,pathlib,sys,time,subprocess
 r=pathlib.Path(os.environ['FIXTURE']); a=sys.argv[1:]; mode=(r/'mode').read_text();
 with (r/'calls').open('a') as f:f.write(json.dumps(a)+'\\n')
 if mode=='hang':time.sleep(40)
+if mode=='orphan':subprocess.Popen([sys.executable,'-c','import time;time.sleep(40)']);sys.exit(0)
 obj=json.loads((r/'state.json').read_text())
 if 'service' in a: print(json.dumps({'metadata':{'uid':'cluster-uid'}}))
 elif '--raw' in a:
@@ -59,5 +60,6 @@ else: print(json.dumps(obj))
     mode.write_text('missing');assert run('status')['unavailableResources']==['publicedges','gateways']
     mode.write_text('normal');file.chmod(0o644);before=calls.read_text();run('runtime-restore',str(file),ok=False);assert calls.read_text()==before
     # Credential plugins and inherited stdout pipes cannot hold the CLI indefinitely.
-    mode.write_text('hang');start=time.monotonic();err=run('status',ok=False);assert 'timeout' in err and 29<time.monotonic()-start<35
+    for stuck in ['hang','orphan']:
+        mode.write_text(stuck);start=time.monotonic();err=run('status',ok=False);assert 'timeout' in err and 29<time.monotonic()-start<35
     print('transport acceptance passed: validation/CAS/dry-run/tombstone/reset/restore/Forbidden/404/timeout')
