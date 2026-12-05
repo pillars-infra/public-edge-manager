@@ -208,14 +208,14 @@ jobs:
           cp "${{ steps.attest-manifest.outputs.bundle-path }}" dist/release-manifest.json.provenance.json
           jq -e '.spdxVersion and .packages' dist/*.spdx.json >/dev/null
           jq -e '.bomFormat == "CycloneDX" and .components' dist/*.cyclonedx.json >/dev/null
-          identity='^https://github.com/public-edge/public-edge-manager/.github/workflows/release.yml@refs/tags/v'
+          identity=$(python scripts/release_identity.py)
           issuer='https://token.actions.githubusercontent.com'
           controller="ghcr.io/${GITHUB_REPOSITORY}@${CONTROLLER_DIGEST}"
           routeros="ghcr.io/${GITHUB_REPOSITORY_OWNER}/routeros-authority@${ROUTEROS_DIGEST}"
-          cosign verify --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" "$controller"
-          cosign verify --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" "$routeros"
+          cosign verify --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$controller"
+          cosign verify --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$routeros"
           verify_attestation() {
-            cosign verify-attestation --type "$2" --certificate-identity-regexp "$identity" \
+            cosign verify-attestation --type "$2" --certificate-identity "$identity" \
               --certificate-oidc-issuer "$issuer" "$1" >/dev/null
           }
           verify_attestation "$controller" spdxjson
@@ -224,9 +224,9 @@ jobs:
           verify_attestation "$routeros" cyclonedx
           chart=$(find dist -name 'public-edge-manager-*.tgz' -print -quit)
           cosign verify-blob --bundle "${chart}.bundle.json" \
-            --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" "$chart"
+            --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$chart"
           cosign verify-blob --bundle dist/release-manifest.json.bundle.json \
-            --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" dist/release-manifest.json
+            --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" dist/release-manifest.json
           gh attestation verify "oci://${controller}" --repo "$GITHUB_REPOSITORY"
           gh attestation verify "oci://${routeros}" --repo "$GITHUB_REPOSITORY"
           gh attestation verify "$chart" --repo "$GITHUB_REPOSITORY"
