@@ -203,3 +203,17 @@ definition before publishing any DNS record. This rejects legacy/unbound
 candidates and disables literal global fallbacks even before the first reference
 refresh, so bootstrap cannot masquerade as verified federation. The default
 remains false for existing services; migrate production definitions explicitly.
+
+## Independent API and artifacts
+
+[Released native API, CLI and Helm charts](https://github.com/pillars-infra/public-edge-manager/releases/tag/api-v0.1.0-candidate.1) · [OpenAPI JSON](https://github.com/pillars-infra/public-edge-manager/releases/download/api-v0.1.0-candidate.1/openapi.json)
+
+![Artifact/schema/source checks](https://github.com/pillars-infra/public-edge-manager/actions/workflows/component-health.yml/badge.svg)
+
+This workflow badge covers scoped artifact integrity, document and source behavior
+checks; it is not a deployed API availability badge. See
+[delivery/status/README.md](delivery/status/README.md) and the run's JSON for exact
+source, dates and coverage. Customer live API configuration is optional and absent
+configuration remains unknown; Artifact Hub/OCI availability is a separate check.
+Scalar documentation is embedded at the running API's /docs, not a claimed hosted
+public playground. Network integration consumes these immutable owner artifacts.

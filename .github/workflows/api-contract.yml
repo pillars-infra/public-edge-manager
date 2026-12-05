@@ -1,7 +1,7 @@
 name: isolated-api-contract
 on:
   pull_request:
-    paths: ['api/**', 'qa/**', '.github/workflows/api-contract.yml']
+    paths: ['api/**', 'qa/**', 'delivery/status/**', '.github/workflows/api-contract.yml', '.github/workflows/component-health.yml']
   workflow_dispatch:
 permissions:
   contents: read
