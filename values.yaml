@@ -258,3 +258,8 @@ federation:
 
 publicedge-api:
   enabled: false
+
+# Independent L4 transit; does not enable DNS or terminate Among identities.
+# Each route explicitly selects customer edge nodes and permitted client CIDRs.
+udpTransit:
+  routes: []
