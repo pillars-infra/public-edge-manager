@@ -1,3 +1,3 @@
 """Public Edge Manager controller package."""
 
-__version__ = "0.8.16"
+__version__ = "0.8.17"
