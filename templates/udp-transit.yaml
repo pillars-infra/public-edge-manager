@@ -1,0 +1,77 @@
+{{- range .Values.udpTransit.routes }}
+{{- $name := required "udpTransit route name is required" .name }}
+{{- if not (regexMatch "^[a-z][a-z0-9-]{0,35}$" $name) }}{{ fail "invalid udpTransit route name" }}{{ end }}
+{{- $nodes := required "udpTransit requires explicit nodeNames" .nodeNames }}
+{{- $sources := required "udpTransit requires allowedSourceCIDRs" .allowedSourceCIDRs }}
+{{- $host := required "udpTransit requires upstreamHost" .upstreamHost }}
+{{- if not (regexMatch "^[a-zA-Z0-9][a-zA-Z0-9.-]*$" $host) }}{{ fail "invalid udpTransit upstreamHost" }}{{ end }}
+{{- $port := int (required "udpTransit requires listenPort" .listenPort) }}
+{{- $upstreamPort := int (required "udpTransit requires upstreamPort" .upstreamPort) }}
+{{- if or (lt $port 1024) (gt $port 65535) (lt $upstreamPort 1) (gt $upstreamPort 65535) }}{{ fail "invalid udpTransit port" }}{{ end }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: public-edge-transit-{{ $name }}
+  labels: {app.kubernetes.io/part-of: public-edge-manager}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: public-edge-transit-{{ $name }}}
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 1}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: public-edge-transit-{{ $name }}, app.kubernetes.io/part-of: public-edge-manager}
+    spec:
+      automountServiceAccountToken: false
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              {{- range $nodes }}
+              - matchFields:
+                  - {key: metadata.name, operator: In, values: [{{ . | quote }}]}
+              {{- end }}
+      {{- with .tolerations }}
+      tolerations: {{ . | toYaml | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: udp-transit
+          image: docker.io/alpine/socat@sha256:beb4a68d9e4fe6b0f21ea774a0fde6c31f580dde6368939ed70100c5385b015e
+          args:
+            - '-T60'
+            - {{ printf "UDP4-LISTEN:%d,fork,reuseaddr" $port | quote }}
+            - {{ printf "UDP4:%s:%d" $host $upstreamPort | quote }}
+          ports:
+            - {name: transit, containerPort: {{ $port }}, hostPort: {{ $port }}, protocol: UDP}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 5m, memory: 8Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: public-edge-transit-{{ $name }}}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: public-edge-transit-{{ $name }}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        {{- range $sources }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+      ports: [{port: {{ $port }}, protocol: UDP}]
+  egress:
+    - ports: [{port: {{ $upstreamPort }}, protocol: UDP}]
+    - ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+{{- end }}
