@@ -26,8 +26,8 @@ cp examples/values-example.yaml values-production.yaml
 # 将示例域名、地址、nameserver 和服务替换为自己的值。
 
 helm install public-edge-manager \
-  oci://ghcr.io/public-edge/charts/public-edge-manager \
-  --version 0.8.7 \
+  oci://ghcr.io/pillars-infra/charts/public-edge-manager \
+  --version 0.8.18 \
   --namespace public-edge-system --create-namespace \
   --values values-production.yaml
 ```
@@ -96,14 +96,14 @@ git diff --exit-code -- research
 
 ## 文档与项目链接
 
-- [供应链与多节点仿真 Project](https://github.com/orgs/public-edge/projects/1)
-- [项目 Wiki](https://github.com/public-edge/public-edge-manager/wiki)
+- [供应链与多节点仿真 Project](https://github.com/orgs/pillars-infra/projects/1)
+- [项目 Wiki](https://github.com/pillars-infra/public-edge-manager/wiki)
 - [CLI 使用指南](docs/CLI.md)
 - [依赖组件与责任图](docs/DEPENDENCIES.md)
 - [网络与资源九宫格](docs/SCENARIO-MATRIX.md)
 - [多节点仿真研究](research/MULTI_NODE_SIMULATION.zh-CN.md)
 - [发布物登记](artifacts.json)
-- [版本与签名发布物](https://github.com/public-edge/public-edge-manager/releases)
+- [版本与签名发布物](https://github.com/pillars-infra/public-edge-manager/releases)
 - [贡献指南](CONTRIBUTING.md)
 - [安全策略](SECURITY.md)
 - [Apache-2.0 许可证](LICENSE)
