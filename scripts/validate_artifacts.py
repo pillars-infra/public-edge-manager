@@ -45,9 +45,10 @@ def validate(requested_version: str | None = None) -> dict[str, object]:
     version = versions.pop()
     if requested_version and requested_version.removeprefix("v") != version:
         fail(f"release version {requested_version!r} does not match {version!r}")
-    readme = (ROOT / "README.md").read_text()
-    if f"--version {version}" not in readme:
-        fail(f"README install example does not use current version {version}")
+    for document in ("README.md", "README.zh-CN.md"):
+        readme = (ROOT / document).read_text()
+        if f"--version {version}" not in readme:
+            fail(f"{document} install example does not use current version {version}")
 
     artifacts = inventory.get("artifacts")
     if not isinstance(artifacts, list) or not artifacts:
