@@ -3,12 +3,12 @@
   "schemaVersion": "public-edge.dev/artifacts/v1",
   "project": {
     "name": "public-edge-manager",
-    "repository": "https://github.com/public-edge/public-edge-manager",
+    "repository": "https://github.com/pillars-infra/public-edge-manager",
     "license": "Apache-2.0"
   },
   "release": {
     "provider": "github",
-    "page": "https://github.com/public-edge/public-edge-manager/releases",
+    "page": "https://github.com/pillars-infra/public-edge-manager/releases",
     "tagPattern": "v{version}",
     "versionSources": ["Chart.yaml:version", "Chart.yaml:appVersion", "pyproject.toml:project.version"],
     "workflow": ".github/workflows/release.yml"
@@ -17,8 +17,8 @@
     {
       "id": "controller-image",
       "kind": "oci-image",
-      "package": "https://github.com/public-edge/public-edge-manager/pkgs/container/public-edge-manager",
-      "reference": "ghcr.io/public-edge/public-edge-manager:{version}",
+      "package": "https://github.com/pillars-infra/public-edge-manager/pkgs/container/public-edge-manager",
+      "reference": "ghcr.io/pillars-infra/public-edge-manager:{version}",
       "platforms": ["linux/amd64"],
       "source": "Dockerfile",
       "signed": "cosign-keyless"
@@ -26,8 +26,8 @@
     {
       "id": "routeros-authority-image",
       "kind": "oci-image",
-      "package": "https://github.com/orgs/public-edge/packages/container/package/routeros-authority",
-      "reference": "ghcr.io/public-edge/routeros-authority:v{version}",
+      "package": "https://github.com/orgs/pillars-infra/packages/container/package/routeros-authority",
+      "reference": "ghcr.io/pillars-infra/routeros-authority:v{version}",
       "platforms": ["linux/arm/v7"],
       "source": "routeros/Dockerfile",
       "signed": "cosign-keyless"
@@ -35,8 +35,8 @@
     {
       "id": "helm-chart",
       "kind": "helm-oci-chart",
-      "package": "https://github.com/orgs/public-edge/packages/container/package/charts%2Fpublic-edge-manager",
-      "reference": "oci://ghcr.io/public-edge/charts/public-edge-manager:{version}",
+      "package": "https://github.com/orgs/pillars-infra/packages/container/package/charts%2Fpublic-edge-manager",
+      "reference": "oci://ghcr.io/pillars-infra/charts/public-edge-manager:{version}",
       "platforms": ["kubernetes"],
       "source": "Chart.yaml",
       "signed": "cosign-blob-bundle"
@@ -44,7 +44,7 @@
     {
       "id": "github-release-assets",
       "kind": "github-release-assets",
-      "reference": "https://github.com/public-edge/public-edge-manager/releases/tag/v{version}",
+      "reference": "https://github.com/pillars-infra/public-edge-manager/releases/tag/v{version}",
       "files": [
         "public-edge-manager-{version}.tgz",
         "public-edge-manager-{version}.tgz.sha256",
@@ -67,7 +67,7 @@
   ],
   "security": {
     "policy": "SECURITY.md",
-    "privateReporting": "https://github.com/public-edge/public-edge-manager/security/advisories/new",
+    "privateReporting": "https://github.com/pillars-infra/public-edge-manager/security/advisories/new",
     "automation": [
       ".github/dependabot.yml",
       ".github/workflows/security.yml",

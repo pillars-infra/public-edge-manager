@@ -119,9 +119,14 @@ jobs:
       - name: Validate release version
         run: test "v$(helm show chart . | awk '/^version:/ {print $2}')" = "${GITHUB_REF_NAME}"
       - name: Publish Helm chart
+        env:
+          CONTROLLER_DIGEST: ${{ steps.image.outputs.digest }}
         run: |
+          python scripts/pin_release_chart.py --image "ghcr.io/${GITHUB_REPOSITORY}" --digest "$CONTROLLER_DIGEST"
           echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
           helm package . --destination dist
+          python scripts/pin_release_chart.py --image "ghcr.io/${GITHUB_REPOSITORY}" --digest "$CONTROLLER_DIGEST" \
+            --verify-archive "dist/public-edge-manager-${GITHUB_REF_NAME#v}.tgz"
           helm push dist/public-edge-manager-*.tgz "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER}/charts"
       - name: Sign Helm chart
         id: chart

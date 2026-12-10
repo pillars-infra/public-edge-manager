@@ -5,10 +5,10 @@ For per-cluster automatic Service capability publication, see
 
 [简体中文](README.zh-CN.md)
 
-[![CI](https://github.com/public-edge/public-edge-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/public-edge/public-edge-manager/actions/workflows/ci.yml)
-[![Security governance](https://github.com/public-edge/public-edge-manager/actions/workflows/security.yml/badge.svg)](https://github.com/public-edge/public-edge-manager/actions/workflows/security.yml)
-[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/public-edge/public-edge-manager/badge)](https://securityscorecards.dev/viewer/?uri=github.com/public-edge/public-edge-manager)
-[![License](https://img.shields.io/github/license/public-edge/public-edge-manager)](LICENSE)
+[![CI](https://github.com/pillars-infra/public-edge-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/pillars-infra/public-edge-manager/actions/workflows/ci.yml)
+[![Security governance](https://github.com/pillars-infra/public-edge-manager/actions/workflows/security.yml/badge.svg)](https://github.com/pillars-infra/public-edge-manager/actions/workflows/security.yml)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/pillars-infra/public-edge-manager/badge)](https://securityscorecards.dev/viewer/?uri=github.com/pillars-infra/public-edge-manager)
+[![License](https://img.shields.io/github/license/pillars-infra/public-edge-manager)](LICENSE)
 
 Public Edge Manager is an open-source Kubernetes controller and authoritative
 DNS service for choosing which public ingress edge should serve a request.
@@ -46,8 +46,8 @@ cp examples/values-example.yaml values-production.yaml
 # Edit values-production.yaml for your delegated zone, nameservers and services.
 
 helm install public-edge-manager \
-  oci://ghcr.io/public-edge/charts/public-edge-manager \
-  --version 0.8.17 \
+  oci://ghcr.io/pillars-infra/charts/public-edge-manager \
+  --version 0.8.18 \
   --namespace public-edge-system --create-namespace \
   --values values-production.yaml
 ```
@@ -127,23 +127,23 @@ performance benchmark or a representation of production traffic.
 ## Documentation
 
 Detailed documentation lives in the
-[project Wiki](https://github.com/public-edge/public-edge-manager/wiki):
+[project Wiki](https://github.com/pillars-infra/public-edge-manager/wiki):
 
-- [Architecture and decision model](https://github.com/public-edge/public-edge-manager/wiki/Architecture-and-decision-model)
-- [Installation and configuration](https://github.com/public-edge/public-edge-manager/wiki/Installation-and-configuration)
-- [Operations and security](https://github.com/public-edge/public-edge-manager/wiki/Operations-and-security)
-- [Releases and artifact verification](https://github.com/public-edge/public-edge-manager/wiki/Releases-and-artifact-verification)
+- [Architecture and decision model](https://github.com/pillars-infra/public-edge-manager/wiki/Architecture-and-decision-model)
+- [Installation and configuration](https://github.com/pillars-infra/public-edge-manager/wiki/Installation-and-configuration)
+- [Operations and security](https://github.com/pillars-infra/public-edge-manager/wiki/Operations-and-security)
+- [Releases and artifact verification](https://github.com/pillars-infra/public-edge-manager/wiki/Releases-and-artifact-verification)
 
 The machine-readable list of everything this repository publishes is
 [`artifacts.json`](artifacts.json). See
-[GitHub Releases](https://github.com/public-edge/public-edge-manager/releases)
+[GitHub Releases](https://github.com/pillars-infra/public-edge-manager/releases)
 for signed release manifests and immutable package identities.
 
 ## Project links
 
-- [Supply chain and multi-node simulation project](https://github.com/orgs/public-edge/projects/1)
-- [Helm and container packages](https://github.com/orgs/public-edge/packages)
-- [Issues](https://github.com/public-edge/public-edge-manager/issues)
+- [Supply chain and multi-node simulation project](https://github.com/orgs/pillars-infra/projects/1)
+- [Helm and container packages](https://github.com/orgs/pillars-infra/packages)
+- [Issues](https://github.com/pillars-infra/public-edge-manager/issues)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy and private reporting](SECURITY.md)
 - [Apache-2.0 license](LICENSE)
