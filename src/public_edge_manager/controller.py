@@ -728,6 +728,14 @@ def main():
     while True:
         try:
             reconcile()
+        except urllib.error.HTTPError as exc:
+            # Keep the upstream reason; a bare status hides which API refused the write.
+            try:
+                detail = exc.read(1024).decode(errors="replace")
+            except Exception:
+                detail = ""
+            print(json.dumps({"reconcileError": "HTTPError", "status": exc.code,
+                              "url": exc.geturl(), "body": detail}), flush=True)
         except Exception as exc:
             print(f"reconcile error={type(exc).__name__}: {exc}", flush=True)
         time.sleep(INTERVAL)
