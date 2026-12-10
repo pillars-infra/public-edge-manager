@@ -339,3 +339,33 @@ class ReconcileErrorLoggingTest(unittest.TestCase):
         self.assertEqual(line["status"], 400)
         self.assertIn("81058", line["body"])
         self.assertTrue(line["url"].startswith("https://api.cloudflare.com/"))
+class AuthorityHysteresisTest(unittest.TestCase):
+    def setUp(self):
+        controller._AUTHORITY_LAST_READY.clear()
+
+    def test_recently_ready_authority_is_retained(self):
+        a = {"uid": "external:a", "legacyNs": "ns-a.example.", "ip": "192.0.2.1", "region": "r1"}
+        b = {"uid": "external:b", "legacyNs": "ns-b.example.", "ip": "192.0.2.2", "region": "r2"}
+        controller.retain_recent_authorities([a, b], 1000)
+        kept = controller.retain_recent_authorities([a], 1000 + controller.AUTHORITY_GRACE)
+        self.assertEqual({item["uid"] for item in kept}, {"external:a", "external:b"})
+
+    def test_authority_expires_after_grace(self):
+        a = {"uid": "external:a", "legacyNs": "ns-a.example.", "ip": "192.0.2.1", "region": "r1"}
+        controller.retain_recent_authorities([a], 1000)
+        self.assertEqual(controller.retain_recent_authorities([], 1001 + controller.AUTHORITY_GRACE), [])
+
+
+class CloudflareQuotaTest(unittest.TestCase):
+    def test_quota_error_is_reported(self):
+        import io
+        import urllib.error
+        error = urllib.error.HTTPError("https://api.cloudflare.com/client/v4/zones/z/dns_records", 400,
+                                       "Bad Request", {}, io.BytesIO(
+                                           b'{"success":false,"errors":[{"code":81045,"message":"Record quota exceeded."}]}'))
+        with mock.patch.object(controller, "CF_TOKEN", "t"), \
+                mock.patch.object(controller.urllib.request, "urlopen", side_effect=error), \
+                mock.patch("builtins.print") as printed:
+            with self.assertRaisesRegex(RuntimeError, "81045"):
+                controller.cloudflare("POST", "/zones/z/dns_records", {})
+        self.assertIn("CloudflareRecordQuotaExceeded", printed.call_args[0][0])

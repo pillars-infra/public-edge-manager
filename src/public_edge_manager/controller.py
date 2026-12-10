@@ -69,6 +69,13 @@ CF_SECRET_NAMESPACE = os.getenv("CF_SECRET_NAMESPACE", "")
 CF_SECRET_NAME = os.getenv("CF_SECRET_NAME", "")
 CF_SECRET_KEY = os.getenv("CF_SECRET_KEY", "CF_API_TOKEN")
 LEASE_NAME = os.getenv("LEASE_NAME", "public-edge-discovery")
+# A cycle (probes + Cloudflare) can exceed 30s; a lease shorter than
+# cycle + interval makes replicas alternate and lose in-memory hysteresis.
+LEASE_DURATION = max(30, int(os.getenv("LEASE_DURATION_SECONDS", str(INTERVAL * 6))))
+# Keep a previously qualified DNS authority delegated across transient probe
+# failures. Removing a delegation is cheap; re-adding it can be refused.
+AUTHORITY_GRACE = max(0, int(os.getenv("AUTHORITY_GRACE_SECONDS", "600")))
+_AUTHORITY_LAST_READY = {}
 LOCAL_CLUSTER_REF = os.getenv("LOCAL_CLUSTER_REF", "")
 LOCAL_INGRESS_SOURCES = json.loads(os.getenv("LOCAL_INGRESS_SOURCES_JSON", "[]"))
 LOCAL_INGRESS_MAX_AGE = float(os.getenv("LOCAL_INGRESS_MAX_AGE_SECONDS", "30"))
@@ -516,8 +523,17 @@ def cloudflare(method, path, payload=None):
     body = None if payload is None else json.dumps(payload).encode()
     request = urllib.request.Request("https://api.cloudflare.com/client/v4" + path, data=body, method=method,
                                      headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=20) as response:
-        result = json.load(response)
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            result = json.load(response)
+    except urllib.error.HTTPError as exc:
+        try:
+            errors = json.loads(exc.read(4096) or b"{}").get("errors") or []
+        except ValueError:
+            errors = []
+        if any(isinstance(e, dict) and e.get("code") == 81045 for e in errors):
+            print("ALERT severity=critical reason=CloudflareRecordQuotaExceeded", flush=True)
+        raise RuntimeError(f"cloudflare {method} {path.split('?')[0]} HTTP {exc.code}: {errors}") from None
     if not result.get("success"):
         raise RuntimeError(result.get("errors"))
     return result["result"]
@@ -580,7 +596,7 @@ def acquire_lease():
         # Include resourceVersion so competing replicas cannot both acquire an
         # expired Lease from the same read. Kubernetes returns 409 to the loser.
         patch(path, {"metadata": {"resourceVersion": lease["metadata"]["resourceVersion"]},
-                     "spec": {"holderIdentity": POD_NAME, "leaseDurationSeconds": 30,
+                     "spec": {"holderIdentity": POD_NAME, "leaseDurationSeconds": LEASE_DURATION,
                               "renewTime": timestamp}})
     except urllib.error.HTTPError as exc:
         if exc.code == 409:
@@ -590,7 +606,7 @@ def acquire_lease():
         try:
             api(f"/apis/coordination.k8s.io/v1/namespaces/{NAMESPACE}/leases", "POST", {
                 "apiVersion": "coordination.k8s.io/v1", "kind": "Lease", "metadata": {"name": LEASE_NAME},
-                "spec": {"holderIdentity": POD_NAME, "leaseDurationSeconds": 30,
+                "spec": {"holderIdentity": POD_NAME, "leaseDurationSeconds": LEASE_DURATION,
                          "acquireTime": timestamp, "renewTime": timestamp},
             })
         except urllib.error.HTTPError as create_exc:
@@ -598,6 +614,22 @@ def acquire_lease():
                 return False
             raise
     return True
+
+
+def retain_recent_authorities(authorities, now):
+    """Return ready authorities plus ones that were ready within the grace window."""
+    for item in authorities:
+        _AUTHORITY_LAST_READY[item["uid"]] = (now, dict(item))
+    present = {item["uid"] for item in authorities}
+    result = list(authorities)
+    for uid, (seen, item) in sorted(_AUTHORITY_LAST_READY.items()):
+        if uid in present:
+            continue
+        if now - seen <= AUTHORITY_GRACE:
+            result.append(dict(item))
+        else:
+            del _AUTHORITY_LAST_READY[uid]
+    return result
 
 
 def reconcile():
@@ -651,6 +683,7 @@ def reconcile():
                                node_capacity, inventory)
         desired_names.add(desired["metadata"]["name"])
         reconcile_object(desired, existing)
+    authorities = retain_recent_authorities(authorities, time.time())
     if len({item["legacyNs"] for item in authorities}) != len(authorities):
         raise RuntimeError("duplicate public DNS nameserver among authorities")
     for name in set(existing) - desired_names:
