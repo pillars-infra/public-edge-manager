@@ -4,17 +4,23 @@ on:
   workflow_run:
     workflows: [CI, CodeQL, Security governance]
     types: [completed]
+  # Agent PRs open as drafts; CI finishes before they become ready, so no
+  # workflow_run fires afterwards. Re-evaluate on the transition. This runs the
+  # base-branch workflow and never checks out PR content.
+  pull_request_target:
+    branches: [main]
+    types: [ready_for_review, reopened]
 
 permissions:
   contents: read
 
 concurrency:
-  group: app-review-${{ github.event.workflow_run.head_sha }}
+  group: app-review-${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
   cancel-in-progress: false
 
 jobs:
   approve:
-    if: github.event.workflow_run.event == 'pull_request'
+    if: github.event_name == 'pull_request_target' || github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       # The App has metadata:read, contents:read, checks:read, actions:read,
@@ -32,20 +38,23 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
           EVENT_PATH: ${{ github.event_path }}
         run: |
           set -euo pipefail
 
-          pr_number=$(jq -r '.workflow_run.pull_requests[0].number // empty' "$EVENT_PATH")
+          pr_number=$(jq -r '.pull_request.number // .workflow_run.pull_requests[0].number // empty' "$EVENT_PATH")
           if [ -z "$pr_number" ]; then
             echo "No pull request is associated with this workflow run."
             exit 0
           fi
 
           pr=$(gh api "repos/${GH_REPO}/pulls/${pr_number}")
+          if [ "$(jq -r '.draft' <<<"$pr")" = true ]; then
+            echo "Draft pull request; the gate re-runs when it is marked ready."
+            exit 0
+          fi
           test "$(jq -r '.state' <<<"$pr")" = open
-          test "$(jq -r '.draft' <<<"$pr")" = false
           test "$(jq -r '.base.ref' <<<"$pr")" = main
           test "$(jq -r '.head.sha' <<<"$pr")" = "$HEAD_SHA"
           test "$(jq -r '.head.repo.full_name' <<<"$pr")" = "$GH_REPO"
