@@ -320,3 +320,22 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(authority.ecs_address(packet, 12 + len(question)), "203.0.113.0")
         with mock.patch.object(authority, "CLIENT_AREA_CIDRS", {"US": ["203.0.113.0/24"]}):
             self.assertEqual(authority.client_area("203.0.113.0"), "US")
+
+
+class ReconcileErrorLoggingTest(unittest.TestCase):
+    def test_http_error_body_is_logged(self):
+        import io
+        import json
+        import urllib.error
+        error = urllib.error.HTTPError(
+            "https://api.cloudflare.com/client/v4/zones/z/dns_records", 400, "Bad Request", {},
+            io.BytesIO(b'{"success":false,"errors":[{"code":81058}]}'))
+        with mock.patch.object(controller, "reconcile", side_effect=error), \
+                mock.patch.object(controller.time, "sleep", side_effect=StopIteration), \
+                mock.patch("builtins.print") as printed:
+            with self.assertRaises(StopIteration):
+                controller.main()
+        line = json.loads(printed.call_args[0][0])
+        self.assertEqual(line["status"], 400)
+        self.assertIn("81058", line["body"])
+        self.assertTrue(line["url"].startswith("https://api.cloudflare.com/"))
