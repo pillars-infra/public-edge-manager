@@ -217,3 +217,14 @@ source, dates and coverage. Customer live API configuration is optional and abse
 configuration remains unknown; Artifact Hub/OCI availability is a separate check.
 Scalar documentation is embedded at the running API's /docs, not a claimed hosted
 public playground. Network integration consumes these immutable owner artifacts.
+
+### Independent UDP transit for Among
+
+PublicEdge can expose customer-selected edge nodes without enabling DNS or
+terminating Among's end-to-end QUIC identity. Render or install with
+`examples/udp-transit.yaml`, replacing the example nodes, upstream and permitted
+source CIDRs. Configure Among's peer endpoint candidates with those edge
+addresses and the transit listen port. Each client flow retains its own upstream
+UDP socket; idle flows expire after 60 seconds. Among owns authentication,
+authorization and reconnection. PublicEdge owns only the L4 transit workload.
+The upstream must be reachable without an established Among session.
