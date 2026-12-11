@@ -2,6 +2,9 @@ name: CI
 
 on:
   pull_request:
+    # ready_for_review re-runs CI so its completion re-triggers the App review
+    # gate (workflow_run) once an agent's draft PR is no longer a draft.
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
