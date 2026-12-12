@@ -3,6 +3,7 @@
   "sourceOfTruth": "api/openapi.yaml",
   "runtime": "native Rust HTTP product API with direct Kubernetes TLS adapter",
   "operations": {
+    "apiDiagnostics": {"status":"implemented","scope":"process-local request history and selectable counters"},
     "statusRead": {"status":"partial","implemented":"product runtime intent and persistence snapshot","pending":"legacy PublicEdge/Gateway health domain summaries"},
     "doctorRead": {"status":"partial","implemented":"persisted runtime validation, no-write diagnostics, explicit consumer not_run","pending":"legacy observation-age and protocol/transport diagnostics"},
     "runtimeExport": {"status":"implemented"},
