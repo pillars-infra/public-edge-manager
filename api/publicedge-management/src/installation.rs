@@ -53,8 +53,9 @@ async fn decision(h: &HeaderMap) -> Result<Value> {
 pub(super) async fn register(
     State(a): State<App>,
     h: HeaderMap,
-    Json(parameters): Json<Value>,
+    payload: std::result::Result<Json<Value>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Response> {
+    let Json(parameters) = payload.map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_json"))?;
     let grant = decision(&h).await?;
     let cm = a.read().await?;
     let t = target(&cm)?;
