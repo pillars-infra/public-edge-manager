@@ -2,6 +2,7 @@
 mod kube_tls;
 #[path = "../../../delivery/tls.rs"]
 mod product_tls;
+mod installation;
 use axum::{
     extract::{DefaultBodyLimit, Path, State},
     http::{header, HeaderMap, StatusCode},
@@ -223,6 +224,9 @@ async fn plan(
 ) -> Result<Json<Value>> {
     let Json(body) = payload.map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_json"))?;
     let who = principal(&a, &h, true)?;
+    plan_as(&a, who, body).await
+}
+async fn plan_as(a: &App, who: String, body: Value) -> Result<Json<Value>> {
     let obj = body
         .as_object()
         .ok_or(error(StatusCode::BAD_REQUEST, "invalid_plan"))?;
@@ -322,6 +326,9 @@ async fn operate(
 ) -> Result<Response> {
     let Json(body) = payload.map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_json"))?;
     let who = principal(&a, &h, true)?;
+    operate_as(&a, who, h, body).await
+}
+async fn operate_as(a: &App, who: String, h: HeaderMap, body: Value) -> Result<Response> {
     let o = body
         .as_object()
         .ok_or(error(StatusCode::BAD_REQUEST, "invalid_operation"))?;
@@ -547,6 +554,10 @@ async fn run() -> std::result::Result<(), String> {
         .route("/v1/status", get(status))
         .route("/v1/doctor", get(doctor))
         .route("/v1/runtime/export", get(export))
+        .route(
+            "/v1/installation/service-register",
+            post(installation::register),
+        )
         .route("/v1/plans", post(plan))
         .route("/v1/operations", post(operate))
         .route("/v1/operations/{id}", get(operation))
