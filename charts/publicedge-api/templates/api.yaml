@@ -55,6 +55,11 @@ spec:
         - name: api
           image: "{{ .Values.image.repository }}@{{ required "image.digest is required" .Values.image.digest }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.installationDecisionURL }}
+          env:
+            - name: PUBLICEDGE_INSTALLATION_DECISION_URL
+              value: {{ . | quote }}
+          {{- end }}
           args:
             - --listen
             - 0.0.0.0:8443

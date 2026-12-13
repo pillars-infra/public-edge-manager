@@ -1,5 +1,6 @@
 {
   "enabled": true,
+  "installationDecisionURL": "",
   "image": {
     "repository": "ghcr.io/pillars-infra/public-edge-manager-api",
     "digest": "",

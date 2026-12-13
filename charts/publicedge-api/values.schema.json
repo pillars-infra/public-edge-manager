@@ -2,6 +2,7 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "installationDecisionURL": {"type": "string", "pattern": "^$|^https://[a-zA-Z0-9.:-]+/internal/v1/installation/decision$"},
     "enabled": {
       "type": "boolean"
     },

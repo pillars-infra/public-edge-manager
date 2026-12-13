@@ -16,6 +16,70 @@
     }
   ],
   "paths": {
+    "/v1/installation/service-register": {
+      "post": {
+        "operationId": "installationRegisterService",
+        "summary": "Register one exact service using a pod-bound installation credential",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-implementation-status": "implemented",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "domain",
+                  "definition"
+                ],
+                "properties": {
+                  "domain": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "definition": {
+                    "$ref": "#/components/schemas/ServiceDefinition"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Exact binding already present"
+          },
+          "202": {
+            "description": "Persisted pending DNS verification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Product role/owner denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Existing service or revision conflict"
+          }
+        }
+      }
+    },
     "/v1/status": {
       "get": {
         "operationId": "statusRead",
