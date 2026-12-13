@@ -357,7 +357,11 @@ async fn operate_as(a: &App, who: String, h: HeaderMap, body: Value) -> Result<R
         .strip_prefix('"')
         .and_then(|s| s.strip_suffix('"'))
         .unwrap_or("");
-    if inner.len() != 64 || !inner.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+    if inner.len() != 64
+        || !inner
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
         return Err(error(StatusCode::BAD_REQUEST, "invalid_etag"));
     }
     let cm = a.read().await?;
