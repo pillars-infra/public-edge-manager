@@ -24,7 +24,8 @@ def execute(action,params,negative=False):
  if negative:
   call('POST','/v1/operations',body,{'If-Match':plan['etag']},expected=(400,));assert state()['runtime']==before['runtime']
   call('POST','/v1/operations',body,{'Idempotency-Key':key+'-missing'},expected=(428,));assert state()['runtime']==before['runtime']
-  call('POST','/v1/operations',body,{'If-Match':'"wrong-etag"','Idempotency-Key':key+'-bad'},expected=(412,));assert state()['runtime']==before['runtime']
+  call('POST','/v1/operations',body,{'If-Match':'"wrong-etag"','Idempotency-Key':key+'-bad'},expected=(400,));assert state()['runtime']==before['runtime']
+  call('POST','/v1/operations',body,{'If-Match':'"0000000000000000000000000000000000000000000000000000000000000000"','Idempotency-Key':key+'-stale'},expected=(412,));assert state()['runtime']==before['runtime']
  op=call('POST','/v1/operations',body,h,expected=(202,));after=state();assert after['runtime']==plan['desired'];replay=call('POST','/v1/operations',body,h);assert replay['operationID']==op['operationID'];assert state()['runtime']==after['runtime']
  call('GET','/v1/operations/'+op['operationID'])
  if negative:

@@ -1,3 +1,4 @@
+mod installation;
 #[path = "../../../delivery/kube_tls.rs"]
 mod kube_tls;
 #[path = "../../../delivery/tls.rs"]
@@ -223,6 +224,9 @@ async fn plan(
 ) -> Result<Json<Value>> {
     let Json(body) = payload.map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_json"))?;
     let who = principal(&a, &h, true)?;
+    plan_as(&a, who, body).await
+}
+async fn plan_as(a: &App, who: String, body: Value) -> Result<Json<Value>> {
     let obj = body
         .as_object()
         .ok_or(error(StatusCode::BAD_REQUEST, "invalid_plan"))?;
@@ -322,6 +326,9 @@ async fn operate(
 ) -> Result<Response> {
     let Json(body) = payload.map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_json"))?;
     let who = principal(&a, &h, true)?;
+    operate_as(&a, who, h, body).await
+}
+async fn operate_as(a: &App, who: String, h: HeaderMap, body: Value) -> Result<Response> {
     let o = body
         .as_object()
         .ok_or(error(StatusCode::BAD_REQUEST, "invalid_operation"))?;
@@ -346,6 +353,17 @@ async fn operate(
             StatusCode::PRECONDITION_REQUIRED,
             "if_match_required",
         ))?;
+    let inner = matched
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .unwrap_or("");
+    if inner.len() != 64
+        || !inner
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid_etag"));
+    }
     let cm = a.read().await?;
     let mut records = ledger(&cm)?;
     prune_receipts(&mut records, now());
@@ -547,6 +565,10 @@ async fn run() -> std::result::Result<(), String> {
         .route("/v1/status", get(status))
         .route("/v1/doctor", get(doctor))
         .route("/v1/runtime/export", get(export))
+        .route(
+            "/v1/installation/service-register",
+            post(installation::register),
+        )
         .route("/v1/plans", post(plan))
         .route("/v1/operations", post(operate))
         .route("/v1/operations/{id}", get(operation))
