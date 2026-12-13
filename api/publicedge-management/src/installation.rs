@@ -55,6 +55,11 @@ pub(super) async fn register(
     h: HeaderMap,
     payload: std::result::Result<Json<Value>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Response> {
+    h.get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .filter(|s| !s.is_empty() && s.len() <= 8192)
+        .ok_or(error(StatusCode::UNAUTHORIZED, "unauthorized"))?;
     let Json(parameters) = payload.map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_json"))?;
     let grant = decision(&h).await?;
     let cm = a.read().await?;
