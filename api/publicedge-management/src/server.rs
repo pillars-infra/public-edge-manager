@@ -1,8 +1,8 @@
+mod installation;
 #[path = "../../../delivery/kube_tls.rs"]
 mod kube_tls;
 #[path = "../../../delivery/tls.rs"]
 mod product_tls;
-mod installation;
 use axum::{
     extract::{DefaultBodyLimit, Path, State},
     http::{header, HeaderMap, StatusCode},

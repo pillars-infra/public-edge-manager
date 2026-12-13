@@ -59,8 +59,7 @@ pub(super) async fn register(
     let cm = a.read().await?;
     let t = target(&cm)?;
     let who = validate(&grant, &parameters, &t)?;
-    let name = domain(parameters["domain"].as_str().ok_or_else(denied)?)
-        .map_err(|_| denied())?;
+    let name = domain(parameters["domain"].as_str().ok_or_else(denied)?).map_err(|_| denied())?;
     let before = runtime(&cm)?;
     if let Some(existing) = before["services"].get(&name) {
         if existing != &parameters["definition"] {
