@@ -1,9 +1,10 @@
 # Public Edge Manager
 
+**English** · [简体中文](README.zh-CN.md)
+
 For per-cluster automatic Service capability publication, see
 [local ingress publication](docs/local-ingress-publication.md).
 
-[简体中文](README.zh-CN.md)
 
 **[Website](https://pbedge.org)** · [Docs](https://pbedge.org/wiki/) · [Wiki](https://github.com/pillars-infra/public-edge-manager/wiki) · [Discussions](https://github.com/pillars-infra/public-edge-manager/discussions) · [Releases](https://github.com/pillars-infra/public-edge-manager/releases)
 
