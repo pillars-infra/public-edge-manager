@@ -2,6 +2,8 @@
 
 [English](README.md)
 
+**[官网](https://pbedge.org/zh-CN/)** · [文档](https://pbedge.org/wiki/) · [Wiki](https://github.com/pillars-infra/public-edge-manager/wiki) · [讨论区](https://github.com/pillars-infra/public-edge-manager/discussions) · [发布](https://github.com/pillars-infra/public-edge-manager/releases)
+
 Public Edge Manager 是一个开源的 Kubernetes 控制器和权威 DNS 服务，用于决定当前应由哪个公共入口边缘承载请求。
 
 Kubernetes 能够暴露工作负载，但不会判断某个区域边缘当前是否可从公网到达、是否有足够容量，以及应用探针是否健康。Public Edge Manager 将 Kubernetes Node、Gateway、网络路径和应用探针证据转化为确定性的 DNS 应答和可审计的 `PublicEdge` 状态。

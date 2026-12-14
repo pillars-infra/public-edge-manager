@@ -5,6 +5,8 @@ For per-cluster automatic Service capability publication, see
 
 [简体中文](README.zh-CN.md)
 
+**[Website](https://pbedge.org)** · [Docs](https://pbedge.org/wiki/) · [Wiki](https://github.com/pillars-infra/public-edge-manager/wiki) · [Discussions](https://github.com/pillars-infra/public-edge-manager/discussions) · [Releases](https://github.com/pillars-infra/public-edge-manager/releases)
+
 [![CI](https://github.com/pillars-infra/public-edge-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/pillars-infra/public-edge-manager/actions/workflows/ci.yml)
 [![Security governance](https://github.com/pillars-infra/public-edge-manager/actions/workflows/security.yml/badge.svg)](https://github.com/pillars-infra/public-edge-manager/actions/workflows/security.yml)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/pillars-infra/public-edge-manager/badge)](https://securityscorecards.dev/viewer/?uri=github.com/pillars-infra/public-edge-manager)
@@ -133,6 +135,9 @@ Detailed documentation lives in the
 - [Installation and configuration](https://github.com/pillars-infra/public-edge-manager/wiki/Installation-and-configuration)
 - [Operations and security](https://github.com/pillars-infra/public-edge-manager/wiki/Operations-and-security)
 - [Releases and artifact verification](https://github.com/pillars-infra/public-edge-manager/wiki/Releases-and-artifact-verification)
+
+Wiki pages are reviewed in [`wiki/`](wiki/) and mirrored to the Wiki and to
+[pbedge.org/wiki](https://pbedge.org/wiki/) on merge.
 
 The machine-readable list of everything this repository publishes is
 [`artifacts.json`](artifacts.json). See
