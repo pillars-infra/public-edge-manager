@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Positive domain-action coverage, separate from schema fuzz/route counts."""
+import subprocess, tempfile
 import argparse, copy, json, os, pathlib, urllib.request, urllib.error, urllib.parse, uuid
 p=argparse.ArgumentParser();p.add_argument('--url',required=True);p.add_argument('--token-file',required=True);p.add_argument('--reader-token-file');p.add_argument('--expected-target-uid',required=True);p.add_argument('--output',required=True);a=p.parse_args()
 if urllib.parse.urlparse(a.url).hostname not in ('127.0.0.1','localhost','::1') or os.getenv('NETWORK_QA_ISOLATED')!='1':p.error('isolated loopback fixture required')
@@ -28,6 +29,13 @@ def execute(action,params,negative=False):
   call('POST','/v1/operations',body,{'If-Match':'"0000000000000000000000000000000000000000000000000000000000000000"','Idempotency-Key':key+'-stale'},expected=(412,));assert state()['runtime']==before['runtime']
  op=call('POST','/v1/operations',body,h,expected=(202,));after=state();assert after['runtime']==plan['desired'];replay=call('POST','/v1/operations',body,h);assert replay['operationID']==op['operationID'];assert state()['runtime']==after['runtime']
  call('GET','/v1/operations/'+op['operationID'])
+ if action in ('route.set','runtime.restore'):
+  with tempfile.NamedTemporaryFile(mode='w') as reviewed:
+   json.dump(plan,reviewed);reviewed.flush()
+   cli=pathlib.Path(__file__).resolve().parents[1]/'api/publicedge-management/target/debug/edgectl-http'
+   receipt=json.loads(subprocess.check_output([str(cli),'--endpoint',a.url,'--token-file',a.token_file,'verify-entry',op['operationID'],'--plan-file',reviewed.name],timeout=30))
+   assert receipt['entryReadback']=='matched' and receipt['backendVerification']=='not_run'
+
  if negative:
   call('POST','/v1/operations',dict(body,planDigest='different-synthetic-digest'),h,expected=(409,));assert state()['runtime']==after['runtime']
  coverage[action]={'validPreview':True,'applyAccepted':True,'runtimeReadbackMatched':True,'idempotentReplay':True,'operationReadback':True,'runtimeChanged':before['runtime']!=after['runtime']}
