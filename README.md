@@ -255,3 +255,20 @@ backend receipt. Existing sessions keep their upstream. A saved
 An unknown alias or malformed selection retains the last valid map in
 memory. On cold start the fallback is the static baseline. A persisted plan
 alone does not establish that a redirector accepted the selection.
+
+### Verify a management route change
+
+Before changing the route that serves the API, save a private `runtime-export`
+and test an independent recovery endpoint for the same target UID. Keep the
+reviewed plan file. After applying it, use the changed public endpoint:
+
+```sh
+edgectl-http --profile "$PUBLIC_PROFILE" verify-entry "$OPERATION_ID" --plan-file "$PLAN"
+```
+
+This reads the operation and status over HTTPS and compares the active runtime
+with the reviewed plan. It does not establish which proxy served a cached or
+unchanged route. Check the customer backend separately with a unique request
+and correlate its receipt with network observations. If the entry fails,
+use the recovery profile to review a fresh `runtime-restore` plan for the backup,
+check for concurrent changes before applying, and verify the restored endpoint.
