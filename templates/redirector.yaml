@@ -1,12 +1,31 @@
-{{- if and .Values.enabled .Values.discovery.enabled }}
-apiVersion: apps/v1
-kind: DaemonSet
-metadata: {name: {{ include "public-edge-manager.name" . }}-redirector}
+{{- $private := eq (default "node" .Values.redirector.mode) "behind-proxy" }}
+{{- if and .Values.enabled (or .Values.discovery.enabled $private) }}
+{{- $name := printf "%s-%s" (include "public-edge-manager.name" .) (ternary "private-entry" "redirector" $private) }}
+{{- if $private }}
+{{- if not .Values.redirector.sniRoutes }}
+{{- fail "behind-proxy requires exact sniRoutes" }}
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata: {name: {{ $name }}}
 spec:
-  selector: {matchLabels: {app.kubernetes.io/name: {{ include "public-edge-manager.name" . }}-redirector}}
+  type: ClusterIP
+  selector: {app.kubernetes.io/name: {{ $name }}}
+  ports:
+    - {name: https, port: 8443, targetPort: https, protocol: TCP}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: {{ ternary "Deployment" "DaemonSet" $private }}
+metadata: {name: {{ $name }}}
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: {{ $name }}}}
   template:
-    metadata: {labels: {app.kubernetes.io/name: {{ include "public-edge-manager.name" . }}-redirector}}
+    metadata: {labels: {app.kubernetes.io/name: {{ $name }}}}
     spec:
+      {{- if $private }}
+      automountServiceAccountToken: false
+      {{- else }}
       serviceAccountName: {{ include "public-edge-manager.name" . }}
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
@@ -19,6 +38,7 @@ spec:
                   - key: {{ .Values.discovery.ingressLabel }}
                     operator: In
                     values: ["true"]
+      {{- end }}
       {{- with .Values.workload.tolerations }}
       tolerations: {{ . | toYaml | nindent 8 }}
       {{- end }}
@@ -38,6 +58,9 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: [python, -m, public_edge_manager.redirector]
           env:
+            {{- if $private }}
+            - {name: REDIRECTOR_MODE, value: behind-proxy}
+            {{- end }}
             - {name: API_GROUP, value: {{ .Values.api.group | quote }}}
             - {name: NODE_NAME, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
             - {name: SNI_ROUTES, value: {{ .Values.redirector.sniRoutes | toJson | quote }}}
@@ -47,9 +70,14 @@ spec:
             - {name: runtime, mountPath: /etc/public-edge-runtime, readOnly: true}
             {{- end }}
           ports:
+            {{- if $private }}
+            - {name: https, containerPort: 8443, protocol: TCP}
+          readinessProbe: {tcpSocket: {port: https}, periodSeconds: 5}
+            {{- else }}
             - {name: http, containerPort: 80, hostPort: 80, protocol: TCP}
             - {name: https, containerPort: 443, hostPort: 443, protocol: TCP}
           readinessProbe: {tcpSocket: {port: http}, periodSeconds: 5}
+            {{- end }}
           resources: {{ .Values.resources | toYaml | nindent 12 }}
           securityContext: {{ .Values.workload.containerSecurityContext | toYaml | nindent 12 }}
 {{- end }}

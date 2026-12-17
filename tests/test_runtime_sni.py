@@ -56,7 +56,8 @@ class LiveEntry(unittest.IsolatedAsyncioTestCase):
                 w.close()
                 return response
 
-            with patch.object(redirector, "SNI_ROUTES", {"api.test": old, "recovery.test": old}), \
+            with patch.object(redirector, "BEHIND_PROXY", True), \
+                 patch.object(redirector, "SNI_ROUTES", {"api.test": old, "recovery.test": old}), \
                  patch.object(redirector, "RUNTIME_SNI", {"api.test": {"green": new}}):
                 refresh = asyncio.create_task(redirector.refresh_routes(runtime, .01))
                 async def wait_for_route(route):
@@ -65,6 +66,8 @@ class LiveEntry(unittest.IsolatedAsyncioTestCase):
                             await asyncio.sleep(.01)
                     await asyncio.wait_for(ready(), 3)
                 try:
+                    with self.assertRaises((ssl.SSLError, ConnectionError)):
+                        await request(b"probe", "unknown.test")
                     self.assertEqual(await request(b"switch"), b"blue")
                     await wait_for_route(new)
                     self.assertEqual(await request(b"probe"), b"green")

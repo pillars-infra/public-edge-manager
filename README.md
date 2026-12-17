@@ -50,7 +50,7 @@ cp examples/values-example.yaml values-production.yaml
 
 helm install public-edge-manager \
   oci://ghcr.io/pillars-infra/charts/public-edge-manager \
-  --version 0.8.20 \
+  --version 0.8.21 \
   --namespace public-edge-system --create-namespace \
   --values values-production.yaml
 ```
@@ -272,3 +272,20 @@ unchanged route. Check the customer backend separately with a unique request
 and correlate its receipt with network observations. If the entry fails,
 use the recovery profile to review a fresh `runtime-restore` plan for the backup,
 check for concurrent changes before applying, and verify the restored endpoint.
+
+### When HAProxy already owns TCP 443
+
+Set `redirector.mode=behind-proxy` and define exact lowercase
+`redirector.sniRoutes` hostnames. This selects a private redirector Deployment
+and the ClusterIP Service `public-edge-manager-private-entry:8443`. The
+redirector uses no host ports or service account token. It requires no
+Gateway discovery and closes connections with unknown or missing SNI.
+The default `node` mode still uses the original host listeners.
+
+Keep the existing HAProxy frontend. Forward only the chosen names in TCP
+passthrough mode, preserving the original TLS ClientHello without a PROXY
+protocol header. Point its backend at the private Service in the release
+namespace. Configure the upstreams with direct backend addresses to avoid
+sending traffic back to the public listener. Keep existing unmatched traffic
+and the recovery path independent. Validate a new TLS connection per hostname
+before directing customer traffic to this backend.

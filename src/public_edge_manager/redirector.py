@@ -14,6 +14,7 @@ API_GROUP = os.getenv("API_GROUP", "networking.re8ch.com")
 TARGET = {"host": "", "ports": {80, 443}}
 SNI_ROUTES = json.loads(os.getenv("SNI_ROUTES", "{}"))
 RUNTIME_SNI = json.loads(os.getenv("RUNTIME_SNI", "{}"))
+BEHIND_PROXY = os.getenv("REDIRECTOR_MODE") == "behind-proxy"
 CLIENT_HELLO_LIMIT = 65536
 CLIENT_HELLO_TIMEOUT = 3
 
@@ -140,7 +141,7 @@ async def pipe(reader, writer):
 
 
 async def handle(client_reader, client_writer, port):
-    host = TARGET["host"]
+    host = "" if BEHIND_PROXY else TARGET["host"]
     upstream_port = port
     prefix = b""
     if port == 443 and SNI_ROUTES:
@@ -211,10 +212,16 @@ async def main_async():
         ready = asyncio.Event()
         asyncio.create_task(refresh_routes(ready=ready))
         await ready.wait()
-    asyncio.create_task(refresh_target())
-    servers = [await asyncio.start_server(lambda r, w, p=port: handle(r, w, p), "0.0.0.0", port)
-               for port in sorted(TARGET["ports"])]
-    print(f"node={NODE} listeners=80,443", flush=True)
+    if BEHIND_PROXY:
+        if not SNI_ROUTES:
+            raise ValueError("behind-proxy requires exact SNI routes")
+        listeners = {8443: 443}
+    else:
+        asyncio.create_task(refresh_target())
+        listeners = {port: port for port in TARGET["ports"]}
+    servers = [await asyncio.start_server(lambda r, w, p=target: handle(r, w, p), "0.0.0.0", port)
+               for port, target in listeners.items()]
+    print(f"node={NODE} listeners={sorted(listeners)}", flush=True)
     await asyncio.gather(*(server.serve_forever() for server in servers))
 
 
