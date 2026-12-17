@@ -30,6 +30,8 @@ jobs:
           cargo +1.93.1 test --locked --manifest-path api/publicedge-management/Cargo.toml
           cargo +1.93.1 build --locked --manifest-path api/publicedge-management/Cargo.toml
           .venv-qa/bin/python qa/start_ci_api.py --private-dir /tmp/network-api-qa-private
+      - name: Verify live TLS entry switching and independent recovery
+        run: bash qa/live_entry.sh
       - name: Positive lifecycle and generated contract coverage
         run: |
           target_uid=$(python3 -c 'import json; print(json.load(open("/tmp/network-api-qa-private/fixture.json"))["targetUID"])')
