@@ -60,7 +60,7 @@ async fn run() -> Result<(), String> {
     let mut raw = std::env::args().skip(1);
     while let Some(s) = raw.next() {
         if s == "--help" || s == "-h" {
-            println!("edgectl-http native Rust HTTP client. --endpoint HTTPS_URL --token-file PRIVATE_FILE (or --profile PRIVATE_JSON). Commands: status doctor runtime-export service-register DOMAIN --definition-file JSON service-delete DOMAIN service-reset DOMAIN model-set KEY INTEGER model-unset KEY route-set SERVICE JSON... route-delete SERVICE runtime-reset SECTION runtime-restore PRIVATE_BACKUP apply --plan-file PRIVATE_PLAN --plan-digest SHA --if-match ETAG --idempotency-key KEY operation ID. Writes produce reviewed plans; only apply commits.");
+            println!("edgectl-http native Rust HTTP client. --endpoint HTTPS_URL --token-file PRIVATE_FILE (or --profile PRIVATE_JSON). Commands: status doctor runtime-export service-register DOMAIN --definition-file JSON service-delete DOMAIN service-reset DOMAIN model-set KEY INTEGER model-unset KEY route-set SERVICE JSON... route-delete SERVICE runtime-reset SECTION runtime-restore PRIVATE_BACKUP apply --plan-file PRIVATE_PLAN --plan-digest SHA --if-match ETAG --idempotency-key KEY operation ID verify-entry ID --plan-file PRIVATE_PLAN. Writes produce reviewed plans; only apply commits.");
             return Ok(());
         }
         if s == "--version" {
@@ -133,7 +133,7 @@ async fn run() -> Result<(), String> {
     let empty = json!({"services":{},"model":{},"routes":{}});
     let intent = match command.as_str() {
         "status" | "doctor" | "runtime-export" if n == 1 => None,
-        "operation" if n == 2 => None,
+        "operation" | "verify-entry" if n == 2 => None,
         "apply" if n == 1 => None,
         "model-set" if n == 3 => Some((
             "model.set",
@@ -253,7 +253,7 @@ async fn run() -> Result<(), String> {
             "status" => "/v1/status".into(),
             "doctor" => "/v1/doctor".into(),
             "runtime-export" => "/v1/runtime/export".into(),
-            "operation" => {
+            "operation" | "verify-entry" => {
                 if pos[1].len() != 64 || !pos[1].bytes().all(|b| b.is_ascii_hexdigit()) {
                     return Err("invalid operation ID".into());
                 }
@@ -261,8 +261,59 @@ async fn run() -> Result<(), String> {
             }
             _ => unreachable!(),
         };
-        call(&c, &ep, token, &path, None, vec![]).await?
+        let response = call(&c, &ep, token, &path, None, vec![]).await?;
+        if command == "verify-entry" {
+            let plan: Value = serde_json::from_slice(&private_file(
+                opts.get("--plan-file").ok_or("--plan-file required")?,
+            )?)
+            .map_err(|_| "invalid plan file")?;
+            let status = call(&c, &ep, token, "/v1/status", None, vec![]).await?;
+            verify_entry(&plan, &pos[1], &response, &status)?
+        } else {
+            response
+        }
     };
     println!("{}", serde_json::to_string_pretty(&value).unwrap());
     Ok(())
+}
+
+fn verify_entry(plan: &Value, id: &str, op: &Value, status: &Value) -> Result<Value, String> {
+    let uid = plan["target"]["uid"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or("missing target UID")?;
+    let desired = &plan["desired"];
+    validate(desired)?;
+    let revision = digest(desired);
+    if status["product"] != "publicedge"
+        || status["target"]["uid"] != uid
+        || status["runtime"] != *desired
+        || status["desired"]["revision"] != revision
+        || op["operationID"] != id
+        || op["delivery"]["state"] != "persisted"
+        || op["desired"]["revision"] != revision
+    {
+        return Err(
+            "entry readback does not match the operation, target and reviewed runtime".into(),
+        );
+    }
+    Ok(
+        json!({"operationID":id,"runtimeRevision":revision,"entryReadback":"matched",
+              "backendVerification":"not_run"}),
+    )
+}
+
+#[test]
+fn entry_readback_requires_same_runtime_and_operation() {
+    let r = json!({"services":{},"routes":{},"model":{}});
+    let plan = json!({"target":{"uid":"a"},"desired":r});
+    let mut op = json!({"operationID":"id","delivery":{"state":"persisted"},"desired":{"revision":digest(&r)}});
+    let mut status = json!({"product":"publicedge","target":{"uid":"a"},"runtime":r,"desired":{"revision":digest(&r)}});
+    assert!(verify_entry(&plan, "id", &op, &status).is_ok());
+    assert!(verify_entry(&plan, "other", &op, &status).is_err());
+    status["target"]["uid"] = json!("b");
+    assert!(verify_entry(&plan, "id", &op, &status).is_err());
+    status["target"]["uid"] = json!("a");
+    op["delivery"]["state"] = json!("superseded");
+    assert!(verify_entry(&plan, "id", &op, &status).is_err());
 }
