@@ -7,7 +7,7 @@ import json
 import os
 from pathlib import Path
 import secrets
-import socket
+from contextlib import closing
 import ssl
 import subprocess
 import tempfile
@@ -25,32 +25,28 @@ CERTS = {
     ssl.PEM_cert_to_DER_cert(Path(f"/identity/{name}.crt").read_text()): name
     for name in PORTS
 }
-TLS = ssl.create_default_context()
-TLS.minimum_version = ssl.TLSVersion.TLSv1_3
-for name in PORTS:
-    TLS.load_verify_locations(f"/identity/{name}.crt")
 
 
 def call(host, path, body=None, headers=None):
-    with socket.create_connection(("127.0.0.1", 19443), timeout=8) as sock:
-        with TLS.wrap_socket(sock, server_hostname=host) as stream:
-            backend = CERTS[stream.getpeercert(binary_form=True)]
-            client = http.client.HTTPConnection(host)
-            client.sock = stream
-            client.request(
-                "GET" if body is None else "POST",
-                "/v1/" + path,
-                None if body is None else json.dumps(body),
-                {
-                    "Authorization": "Bearer " + TOKEN,
-                    "Content-Type": "application/json",
-                    **(headers or {}),
-                },
-            )
-            response = client.getresponse()
-            if response.status not in (200, 202):
-                raise RuntimeError(f"{path}: HTTP {response.status}")
-            return backend, json.loads(response.read())
+    with closing(http.client.HTTPSConnection(host, 19443, timeout=8)) as client:
+        client.connect()
+        if client.sock.version() != "TLSv1.3":
+            raise RuntimeError("expected TLS 1.3 before sending the test credential")
+        backend = CERTS[client.sock.getpeercert(binary_form=True)]
+        client.request(
+            "GET" if body is None else "POST",
+            "/v1/" + path,
+            None if body is None else json.dumps(body),
+            {
+                "Authorization": "Bearer " + TOKEN,
+                "Content-Type": "application/json",
+                **(headers or {}),
+            },
+        )
+        response = client.getresponse()
+        if response.status not in (200, 202):
+            raise RuntimeError(f"{path}: HTTP {response.status}")
+        return backend, json.loads(response.read())
 
 
 def status(host, expected):

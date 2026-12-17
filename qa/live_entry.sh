@@ -23,6 +23,7 @@ for id in blue green; do
     -addext 'subjectAltName=DNS:entry.test,DNS:recovery.test' \
     -keyout "$work/identity/$id.key" -out "$work/identity/$id.crt" 2>/dev/null
 done
+cat "$work/identity/blue.crt" "$work/identity/green.crt" > "$work/identity/roots.pem"
 "${k[@]}" create secret generic entry-identity --from-file="$work/identity"
 uid=$("${k[@]}" get cm public-edge-runtime -o jsonpath='{.metadata.uid}')
 cat <<POD | "${k[@]}" create -f -
@@ -30,6 +31,9 @@ apiVersion: v1
 kind: Pod
 metadata: {name: entry-qa}
 spec:
+  hostAliases:
+    - ip: "127.0.0.1"
+      hostnames: ["entry.test", "recovery.test"]
   restartPolicy: Never
   activeDeadlineSeconds: 480
   serviceAccountName: api-fixture
@@ -40,6 +44,7 @@ spec:
       imagePullPolicy: Never
       env:
         - {name: NODE_NAME, value: isolated}
+        - {name: SSL_CERT_FILE, value: /identity/roots.pem}
         - {name: TARGET_UID, value: "$uid"}
       volumeMounts:
         - {name: runtime, mountPath: /etc/public-edge-runtime, readOnly: true}
