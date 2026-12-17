@@ -25,7 +25,8 @@ CERTS = {
     ssl.PEM_cert_to_DER_cert(Path(f"/identity/{name}.crt").read_text()): name
     for name in PORTS
 }
-TLS = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+TLS = ssl.create_default_context()
+TLS.minimum_version = ssl.TLSVersion.TLSv1_3
 for name in PORTS:
     TLS.load_verify_locations(f"/identity/{name}.crt")
 
