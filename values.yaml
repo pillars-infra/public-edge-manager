@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/pillars-infra/public-edge-manager
-  tag: "0.8.20"
+  tag: "0.8.21"
   digest: ""
   pullPolicy: IfNotPresent
 
@@ -74,6 +74,7 @@ runtime:
   configMapName: public-edge-runtime
 
 redirector:
+  mode: node
   # Exact TLS SNI names may bypass the canonical HTTPS-terminating Gateway.
   # Values are L4 upstreams; TLS remains end-to-end and no credentials are held here.
   sniRoutes: {}

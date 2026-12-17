@@ -109,6 +109,7 @@
         "sniRoutes"
       ],
       "properties": {
+        "mode": {"type": "string", "enum": ["node", "behind-proxy"]},
         "runtimeSni": {
           "type": "object",
           "propertyNames": {"format": "hostname", "pattern": "^[a-z0-9.-]+$"},
