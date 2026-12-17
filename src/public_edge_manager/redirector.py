@@ -13,6 +13,7 @@ NODE = os.environ["NODE_NAME"]
 API_GROUP = os.getenv("API_GROUP", "networking.re8ch.com")
 TARGET = {"host": "", "ports": {80, 443}}
 SNI_ROUTES = json.loads(os.getenv("SNI_ROUTES", "{}"))
+RUNTIME_SNI = json.loads(os.getenv("RUNTIME_SNI", "{}"))
 CLIENT_HELLO_LIMIT = 65536
 CLIENT_HELLO_TIMEOUT = 3
 
@@ -167,7 +168,49 @@ async def handle(client_reader, client_writer, port):
     await asyncio.gather(pipe(client_reader, upstream_writer), pipe(upstream_reader, client_writer))
 
 
+def projected_routes(path, baseline, bindings):
+    with open(path, encoding="utf-8") as source:
+        routes = json.load(source)["routes"]
+    if not isinstance(routes, dict):
+        raise ValueError("invalid runtime routes")
+    selected = baseline.copy()
+    for hostname, choices in bindings.items():
+        key = "sni:" + hostname
+        if key not in routes:
+            continue
+        paths = routes[key]
+        if not isinstance(paths, list) or len(paths) != 1 or not isinstance(paths[0], dict):
+            raise ValueError("expected one SNI upstream")
+        if set(paths[0]) != {"via"} or paths[0]["via"] not in choices:
+            raise ValueError("unknown SNI upstream")
+        selected[hostname] = choices[paths[0]["via"]]
+    return selected
+
+
+async def refresh_routes(path="/etc/public-edge-runtime/runtime.json", interval=1, ready=None):
+    global SNI_ROUTES
+    baseline = SNI_ROUTES.copy()
+    failed = False
+    while True:
+        try:
+            SNI_ROUTES = await asyncio.to_thread(
+                projected_routes, path, baseline, RUNTIME_SNI
+            )
+            failed = False
+        except (OSError, ValueError, KeyError, TypeError):
+            if not failed:
+                print("runtime SNI update rejected, retaining last valid routes", flush=True)
+            failed = True
+        if ready is not None:
+            ready.set()
+        await asyncio.sleep(interval)
+
+
 async def main_async():
+    if RUNTIME_SNI:
+        ready = asyncio.Event()
+        asyncio.create_task(refresh_routes(ready=ready))
+        await ready.wait()
     asyncio.create_task(refresh_target())
     servers = [await asyncio.start_server(lambda r, w, p=port: handle(r, w, p), "0.0.0.0", port)
                for port in sorted(TARGET["ports"])]

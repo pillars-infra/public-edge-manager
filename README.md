@@ -234,3 +234,24 @@ addresses and the transit listen port. Each client flow retains its own upstream
 UDP socket; idle flows expire after 60 seconds. Among owns authentication,
 authorization and reconnection. PublicEdge owns only the L4 transit workload.
 The upstream must be reachable without an established Among session.
+
+### Live TLS management entry
+
+With discovery enabled, configure the management hostname in
+`redirector.sniRoutes` as its static baseline. Under
+`redirector.runtimeSni[hostname]`, bind installation-specific aliases to
+upstreams with a host and port. Both upstreams must terminate TLS for the
+same hostname and serve the same runtime UID. Keep a separate recovery
+hostname exclusively in the static map.
+
+Use the existing `route.set` plan with service `sni:<lowercase-hostname>`
+and one path object containing only `via` set to an approved alias. After
+applying the reviewed plan, allow for ConfigMap projection and the one-second
+refresh. Verify a fresh TLS connection on every ingress node with a distinct
+backend receipt. Existing sessions keep their upstream. A saved
+`runtime.restore` plan restores the previous selection when applied, or
+`route.delete` removes the override and restores the static baseline.
+
+An unknown alias or malformed selection retains the last valid map in
+memory. On cold start the fallback is the static baseline. A persisted plan
+alone does not establish that a redirector accepted the selection.
