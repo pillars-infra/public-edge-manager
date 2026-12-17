@@ -109,6 +109,16 @@
         "sniRoutes"
       ],
       "properties": {
+        "runtimeSni": {
+          "type": "object",
+          "propertyNames": {"format": "hostname", "pattern": "^[a-z0-9.-]+$"},
+          "additionalProperties": {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": {"pattern": "^[a-z0-9-]+$"},
+            "additionalProperties": {"$ref": "#/properties/redirector/properties/sniRoutes/additionalProperties"}
+          }
+        },
         "sniRoutes": {
           "type": "object",
           "propertyNames": {

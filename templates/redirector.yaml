@@ -22,6 +22,16 @@ spec:
       {{- with .Values.workload.tolerations }}
       tolerations: {{ . | toYaml | nindent 8 }}
       {{- end }}
+      {{- if .Values.redirector.runtimeSni }}
+      {{- range $name, $_ := .Values.redirector.runtimeSni }}
+      {{- if not (hasKey $.Values.redirector.sniRoutes $name) }}
+      {{- fail "runtimeSni requires a static sniRoutes baseline for every hostname" }}
+      {{- end }}
+      {{- end }}
+      volumes:
+        - name: runtime
+          configMap: {name: {{ .Values.runtime.configMapName }} }
+      {{- end }}
       containers:
         - name: redirector
           image: {{ include "public-edge-manager.image" . }}
@@ -31,6 +41,11 @@ spec:
             - {name: API_GROUP, value: {{ .Values.api.group | quote }}}
             - {name: NODE_NAME, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
             - {name: SNI_ROUTES, value: {{ .Values.redirector.sniRoutes | toJson | quote }}}
+            {{- with .Values.redirector.runtimeSni }}
+            - {name: RUNTIME_SNI, value: {{ . | toJson | quote }}}
+          volumeMounts:
+            - {name: runtime, mountPath: /etc/public-edge-runtime, readOnly: true}
+            {{- end }}
           ports:
             - {name: http, containerPort: 80, hostPort: 80, protocol: TCP}
             - {name: https, containerPort: 443, hostPort: 443, protocol: TCP}
