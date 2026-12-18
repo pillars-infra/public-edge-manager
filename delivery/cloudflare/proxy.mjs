@@ -31,15 +31,19 @@ export async function forward(request, config, proxyId, transport = fetch) {
     const last = step === bindings[0].hops.length - 1;
     if (!last) headers[stepHeader] = String(step+1);
     const target = last ? next + path : proxies[next].origin + url.pathname;
-    const response = await transport(target, {
+    const channel = !last && config["HOP_" + next];
+    const response = await (channel ? channel.fetch.bind(channel) : transport)(target, {
       method:request.method, headers, redirect:"manual", signal:AbortSignal.timeout(8000)
     });
     if (response.status !== 200 || !/^application\/json(?:;|$)/i.test(response.headers.get("content-type") || "")) {
       await response.body?.cancel();
       return reject(502);
     }
+    // Only trust a downstream receipt from the configured private service.
+    const chain = channel ? response.headers.get("X-PublicEdge-Hops") : "";
+    if (channel && chain !== bindings[0].hops.slice(step+1).join(",")) return reject(502);
     return new Response(request.method === "HEAD" ? null : response.body, {
-      headers:{"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}
+      headers:{"X-PublicEdge-Hops":chain ? proxyId+","+chain : proxyId,"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}
     });
   } catch {
     return reject(502);
