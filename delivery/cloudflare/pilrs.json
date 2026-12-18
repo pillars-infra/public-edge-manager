@@ -1,4 +1,47 @@
 {
-  "bindings": {"pilrs.org/re8ch": "discovery"},
-  "origins": {"discovery": "https://pillars.service.re8ch.com"}
+  "ingress": "cloudflare",
+  "bindings": {
+    "pilrs.org/re8ch": {
+      "service": "discovery",
+      "provider": "cloudflare",
+      "ingress": "cloudflare",
+      "egress": "default",
+      "tlsIdentity": "pilrs.org",
+      "mode": "proxy"
+    }
+  },
+  "origins": {
+    "discovery": "https://pillars.service.re8ch.com"
+  },
+  "choices": {
+    "pilrs.org/re8ch": {
+      "relay": {
+        "service": "discovery",
+        "provider": "cloudflare",
+        "ingress": "cloudflare",
+        "egress": "default",
+        "tlsIdentity": "pilrs.org",
+        "mode": "proxy",
+        "routeId": "discovery",
+        "hops": [
+          "front",
+          "exit"
+        ]
+      }
+    }
+  },
+  "trustedProxies": {
+    "front": {
+      "origin": "https://front.internal",
+      "routes": {
+        "discovery": "exit"
+      }
+    },
+    "exit": {
+      "origin": "https://exit.internal",
+      "routes": {
+        "discovery": "https://pillars.service.re8ch.com"
+      }
+    }
+  }
 }

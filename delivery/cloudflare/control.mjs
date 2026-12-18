@@ -39,7 +39,7 @@ function scoped(snapshot, binding) {
 export async function control(request, env, store, validate) {
   const keys = Object.keys(env.baseline?.bindings ?? {});
   const binding = keys[0];
-  if (keys.length !== 1 || !/^[a-z0-9.-]+\/[A-Za-z0-9._~-]+$/.test(binding) ||
+  if (keys.length !== 1 || !/^[a-z0-9.-]+(?:\/[A-Za-z0-9_-]+)+$/.test(binding) ||
       new URL(request.url).href !== "https://" + binding + "/.well-known/publicedge/control") {
     return fail(404,"unknown_binding");
   }
