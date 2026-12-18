@@ -1,0 +1,4 @@
+{
+  "bindings": {"pilrs.org/re8ch": "discovery"},
+  "origins": {"discovery": "https://pillars.service.re8ch.com"}
+}
