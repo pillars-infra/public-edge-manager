@@ -12,7 +12,7 @@ test("independent prefixes share one service without credentials", async t => {
     assert.equal(response.headers.get("Set-Cookie"),null);
     const [url,opts] = mock.mock.calls.at(-1).arguments;
     assert.equal(url,env.origins.svc+target);
-    assert.deepEqual(opts.headers,{Accept:"application/json"});
+    assert.deepEqual(opts.headers,{Accept:"application/json","Accept-Encoding":"identity"});
   }
 });
 test("reject unknown bindings, management and writes before fetch",async t=>{
