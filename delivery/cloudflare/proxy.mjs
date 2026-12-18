@@ -27,7 +27,7 @@ export async function forward(request, config, proxyId, transport = fetch) {
     if ((request.headers.get(stepHeader) ?? "0") !== String(step)) return reject(403);
 
     const next = proxies[proxyId].routes[routeId];
-    const headers = {Accept:"application/json"};
+    const headers = {Accept:"application/json","Accept-Encoding":"identity"};
     const last = step === bindings[0].hops.length - 1;
     if (!last) headers[stepHeader] = String(step+1);
     const target = last ? next + path : proxies[next].origin + url.pathname;
@@ -42,7 +42,7 @@ export async function forward(request, config, proxyId, transport = fetch) {
     // Only trust a downstream receipt from the configured private service.
     const chain = channel ? response.headers.get("X-PublicEdge-Hops") : "";
     if (channel && chain !== bindings[0].hops.slice(step+1).join(",")) return reject(502);
-    return new Response(request.method === "HEAD" ? null : response.body, {
+    return new Response(request.method === "HEAD" ? null : await response.arrayBuffer(), {
       headers:{"X-PublicEdge-Hops":chain ? proxyId+","+chain : proxyId,"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}
     });
   } catch {
