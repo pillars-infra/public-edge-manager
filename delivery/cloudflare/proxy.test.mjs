@@ -75,3 +75,26 @@ test("real HTTPS entry to two registered proxy hops to egress", async t => {
   assert.equal((await send(target)).status,404);
   assert.equal(receipts.filter(([name])=>name==="origin").length,2);
 });
+
+test("private bindings check the next hop and discard forged origin receipts",async()=>{
+  const config={
+    origins:{svc:"https://origin.test"},
+    bindings:{"brand.test/api":{service:"svc",provider:"dns",ingress:"front",egress:"default",
+      tlsIdentity:"brand.test",routeId:"approved",hops:["one","two"]}},
+    trustedProxies:{
+      one:{origin:"https://one.test",routes:{approved:"two"}},
+      two:{origin:"https://two.test",routes:{approved:"https://origin.test"}}
+    }
+  };
+  const req=new Request(resolve(config,"brand.test","/api/openapi.json").target);
+  const origin=async url=>{
+    assert.equal(url,"https://origin.test/openapi.json");
+    return Response.json({ok:true},{headers:{"X-PublicEdge-Hops":"forged"}});
+  };
+  config.HOP_two={fetch:(url,options)=>forward(new Request(url,options),config,"two",origin)};
+  const response=await forward(req,config,"one");
+  assert.equal(response.headers.get("X-PublicEdge-Hops"),"one,two");
+  assert.deepEqual(await response.json(),{ok:true});
+  config.HOP_two={fetch:async()=>Response.json({ok:true})};
+  assert.equal((await forward(req,config,"one")).status,502);
+});
