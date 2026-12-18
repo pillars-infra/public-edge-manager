@@ -25,3 +25,16 @@ does not establish that a remote proxy actually applied its mapping.
 
 Only root, health and OpenAPI reads resolve. A scoped override may also map
 `/probe` to health or OpenAPI. Removing the override removes the probe path.
+
+## Registered proxy receiver
+
+Use the dedicated handler in `proxy.mjs` with a trusted `proxyId` and the
+same validated configuration at each receiving proxy. Each hop must have
+a matching HTTPS origin and an active binding. Deleting the binding revokes
+the route even if the proxy registration still exists. Keep the route ID
+unique per path. Deploy revisions consistently at all hops.
+
+The receiver accepts only GET and HEAD on discovery routes. It sends a
+fresh request with a step counter to the next proxy and omits the counter
+at the origin. The counter bounds recursion and checks ordering. It does
+not authenticate callers. Use this handler only for public discovery.
