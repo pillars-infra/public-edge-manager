@@ -57,6 +57,39 @@ The domain is normalized to lower case with a trailing dot. `--class` defaults
 to `web`, `--probe-path` defaults to `/`, and an omitted
 `--accepted-statuses` uses the controller's default success policy.
 
+### One name for many hosts
+
+A service that gives every page its own host name can be published once:
+
+```sh
+$EDGECLI service-register '*.share.example.com' \
+  --service share \
+  --probe-host health.share.example.com \
+  --probe-path /healthz
+```
+
+Every name below `share.example.com` that has no record of its own now gets the
+same health-checked answer. Quote the name, or the shell may expand the asterisk.
+
+- `--probe-host` is required and must be one label below the wildcard, so that the
+  probe also checks the wildcard certificate.
+- A name registered or declared on its own always wins, and so does
+  `_acme-challenge.share.example.com` for certificate validation. As in RFC 4592,
+  names below such a name are not covered.
+- The wildcard needs `dns.zones`; it cannot be used with service names alone.
+- PublicEdge publishes the name only. Bring a certificate for
+  `*.share.example.com`, which covers one label, and an HTTP route for it.
+- Use a domain that holds nothing else. Pages below one domain can set cookies for
+  each other's parent, so do not mix them with your own applications.
+- The HTTP management API lists and removes wildcards but does not register them.
+
+In Helm values the same registration is:
+
+```yaml
+services:
+  "*.share.example.com.": {service: share, class: web, probeHost: health.share.example.com, probePath: /healthz}
+```
+
 Invalid DNS names, probe paths, probe hostnames and HTTP status codes are rejected
 before state is changed. A resourceVersion conflict fails without overwriting
 another operator; inspect status and retry the intended change.

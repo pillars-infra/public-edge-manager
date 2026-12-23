@@ -16,7 +16,7 @@ class EdgeCLITest(unittest.TestCase):
 
     def test_invalid_intent_never_reads_or_writes(self):
         base=vars(self.args())
-        cases=[{'domain':'bad/name'}, {'probe_host':'https://example.com'}, {'probe_path':'https://example.com/'}, {'accepted_statuses':'99'}, {'accepted_statuses':'200,no'}, {'service':''}, {'command':'model-set','key':'capacityWeight','value':'"bad"'}, {'command':'model-set','key':'capacityWeight','value':'true'}, {'command':'model-set','key':'latencyDivisorMs','value':'0'}, {'command':'model-set','key':'unreadByAuthority','value':'12'}]
+        cases=[{'domain':'bad/name'}, {'domain':'*.share.example.com'}, {'domain':'*.share.example.com','probe_host':'health.example.com'}, {'domain':'*.share.example.com','probe_host':'a.b.share.example.com'}, {'domain':'a.*.example.com','probe_host':'a.b.example.com'}, {'domain':'*.'}, {'probe_host':'https://example.com'}, {'probe_path':'https://example.com/'}, {'accepted_statuses':'99'}, {'accepted_statuses':'200,no'}, {'service':''}, {'command':'model-set','key':'capacityWeight','value':'"bad"'}, {'command':'model-set','key':'capacityWeight','value':'true'}, {'command':'model-set','key':'latencyDivisorMs','value':'0'}, {'command':'model-set','key':'unreadByAuthority','value':'12'}]
         for values in cases:
             with self.subTest(values=values), patch.object(edgectl,'api') as api:
                 with self.assertRaises(ValueError): edgectl.mutate(argparse.Namespace(**(base|values)))
@@ -32,6 +32,14 @@ class EdgeCLITest(unittest.TestCase):
         self.assertIn('app.example.com.',runtime['services'])
         self.assertIn('old.example.com.',runtime['services'])
         self.assertEqual(runtime['model'],{'capacityWeight':12})
+
+    def test_wildcard_registers_with_a_host_to_probe(self):
+        runtime={'services':{},'model':{},'routes':{}}
+        args=argparse.Namespace(**(vars(self.args())|{'domain':'*.Share.example.com','probe_host':'health.share.example.com'}))
+        with patch.object(edgectl,'load_runtime',return_value=({'metadata':{'resourceVersion':'1'}},runtime)), patch.object(edgectl,'api',return_value={}), redirect_stdout(io.StringIO()):
+            edgectl.mutate(args)
+        self.assertEqual(runtime['services']['*.share.example.com.']['probeHost'],'health.share.example.com')
+        edgectl.validate_document(runtime)
 
     def test_optional_gateway_crd_absence_keeps_status_available(self):
         missing=urllib.error.HTTPError('https://kubernetes/gateways',404,'Not Found',{},None)

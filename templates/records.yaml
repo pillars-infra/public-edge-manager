@@ -1,4 +1,12 @@
 {{- if .Values.enabled }}
+{{- range $name, $definition := .Values.services }}
+{{- if hasPrefix "*." $name }}
+{{- $below := printf "^[^.]+%s$" (trimPrefix "*" $name | trimSuffix "." | regexQuoteMeta) }}
+{{- if not (regexMatch $below (default "" $definition.probeHost | trimSuffix ".")) }}
+{{- fail (printf "services: %s needs probeHost, one label below it" $name) }}
+{{- end }}
+{{- end }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: {{ include "public-edge-manager.name" . }}-records}
