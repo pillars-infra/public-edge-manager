@@ -158,6 +158,13 @@ fn domain(s: &str) -> Result<String> {
     }
     Ok(format!("{s}."))
 }
+/// A hostname, or *.NAME for every host below NAME.
+fn service_name(s: &str) -> Result<String> {
+    match s.strip_prefix("*.") {
+        Some(parent) => Ok(format!("*.{}", domain(parent)?)),
+        None => domain(s),
+    }
+}
 fn text(s: &str) -> bool {
     !s.trim().is_empty() && s.len() <= 4096 && !s.chars().any(char::is_control)
 }
@@ -187,7 +194,7 @@ fn validate(v: &Value) -> Result<()> {
         model(k, x)?;
     }
     for (name, x) in v["services"].as_object().unwrap() {
-        domain(name)?;
+        let name = service_name(name)?;
         if x.is_null() {
             continue;
         }
@@ -222,6 +229,12 @@ fn validate(v: &Value) -> Result<()> {
         if let Some(host) = x.get("probeHost") {
             domain(host.as_str().ok_or("invalid probe host")?)?;
         }
+        if let Some(parent) = name.strip_prefix("*.") {
+            let host = domain(x["probeHost"].as_str().unwrap_or(""));
+            if !host.is_ok_and(|h| h.split_once('.').is_some_and(|(_, below)| below == parent)) {
+                return Err("a wildcard needs a probe host one label below it".into());
+            }
+        }
         if let Some(statuses) = x.get("acceptedStatuses") {
             if !statuses
                 .as_array()
@@ -246,7 +259,7 @@ fn validate(v: &Value) -> Result<()> {
 fn intent(a: &Args) -> Result<Option<Value>> {
     match a.cmd.as_str() {
         "service-register" | "service-delete" | "service-reset" => {
-            domain(&a.pos[0])?;
+            service_name(&a.pos[0])?;
             if a.cmd == "service-register" {
                 let mut d = json!({"service":a.opt("--service",""),"class":a.opt("--class","web"),"probePath":a.opt("--probe-path","/")});
                 if a.opts.contains_key("--probe-host") {
@@ -638,16 +651,16 @@ fn execute(a: &Args) -> Result<Value> {
     validate(&desired)?;
     match a.cmd.as_str() {
         "service-register" => {
-            desired["services"][domain(&a.pos[0])?] = supplied.unwrap();
+            desired["services"][service_name(&a.pos[0])?] = supplied.unwrap();
         }
         "service-delete" => {
-            desired["services"][domain(&a.pos[0])?] = Value::Null;
+            desired["services"][service_name(&a.pos[0])?] = Value::Null;
         }
         "service-reset" => {
             desired["services"]
                 .as_object_mut()
                 .unwrap()
-                .remove(&domain(&a.pos[0])?);
+                .remove(&service_name(&a.pos[0])?);
         }
         "model-set" => {
             desired["model"][&a.pos[0]] = supplied.unwrap();
@@ -750,10 +763,37 @@ mod tests {
             vec!["service-delete", "bad/name"],
             vec!["model-set", "capacityWeight", "-1"],
             vec!["service-register", "ok.example", "--service", ""],
+            vec!["service-register", "*.ok.example", "--service", "s"],
+            vec![
+                "service-register",
+                "*.ok.example",
+                "--service",
+                "s",
+                "--probe-host",
+                "a.b.ok.example",
+            ],
+            vec!["service-delete", "a.*.example"],
             vec!["runtime-reset", "--section", "wrong"],
         ] {
             assert!(args(&c).and_then(|a| intent(&a)).is_err(), "{c:?}");
         }
+    }
+    #[test]
+    fn wildcard_with_a_host_to_probe() {
+        let a = args(&[
+            "service-register",
+            "*.OK.example",
+            "--service",
+            "s",
+            "--probe-host",
+            "health.ok.example",
+        ])
+        .unwrap();
+        assert_eq!(
+            intent(&a).unwrap().unwrap()["probeHost"],
+            "health.ok.example"
+        );
+        assert_eq!(service_name(&a.pos[0]).unwrap(), "*.ok.example.");
     }
     #[test]
     fn all_apply_requires_three_preconditions() {

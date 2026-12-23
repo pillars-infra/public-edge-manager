@@ -7,7 +7,7 @@ Every call requires explicit `--kubeconfig PATH --context NAME --namespace NAME`
 Supported commands:
 
 - `status` and `doctor [--max-age-seconds 90]`
-- `service-register DOMAIN --service NAME [--class web] [--probe-path /] [--probe-host HOST] [--accepted-statuses 200,204]`
+- `service-register DOMAIN --service NAME [--class web] [--probe-path /] [--probe-host HOST] [--accepted-statuses 200,204]`; a wildcard such as `*.share.example.com` needs `--probe-host` one label below it
 - `service-delete DOMAIN` writes a null tombstone, withdrawing a chart-default service too. `service-reset DOMAIN` removes that override, restoring the chart default if any.
 - `model-set KEY INTEGER`, `model-unset KEY`. Supported keys: capacityWeight, localAreaBonus, priorityWeight, latencyDivisorMs, latencyPenaltyCap, localNodeBonus. Values are nonnegative integers; latencyDivisorMs must be positive.
 - `route-set SERVICE PATH...`, `route-delete SERVICE`. Paths accept JSON values or plain strings, retaining the Python CLI's opaque path semantics.

@@ -636,6 +636,84 @@ class AuthorityTests(unittest.TestCase):
         self.assertEqual(authority_count, 1)
         self.assertEqual(self.dns_records(response)[0][0:3], ("authority", "edge.example.", 6))
 
+    def share_pages(self):
+        authority.AUTHORITY_ZONES = ["example.com."]
+        authority.NAMESERVERS = ["ns1.example.com."]
+        authority.SERVICE_DEFINITIONS = {
+            "app.example.com.": {"service": "app"},
+            "*.share.example.com.": {"service": "share", "probeHost": "health.share.example.com"},
+            "login.share.example.com.": {"service": "app"},
+        }
+        authority.SERVICES = {name: item["service"] for name, item in authority.SERVICE_DEFINITIONS.items()}
+        authority.EXTERNAL_RECORDS = {
+            "_acme-challenge.share.example.com.": [{"type": "TXT", "value": "token", "externalCDN": True}]}
+        authority.HEALTH = {service: {edge: {"ready": True, "observedAt": int(time.time())}}
+                            for service, edge in (("app", "edge-a"), ("share", "edge-b"))}
+        authority.CANDIDATES[:] = [
+            {"id": edge, "region": "us", "area": "GLOBAL", "ip": ip, "edgeReady": True, "capacityMbps": 100,
+             "probes": {service: "https://probe.example.com/"}}
+            for edge, ip, service in (("edge-a", "203.0.113.7", "app"), ("edge-b", "203.0.113.8", "share"))]
+
+    def ask(self, name, qtype=1):
+        response = authority.dns_response(self.dns_query(name, qtype))
+        return (struct.unpack("!H", response[2:4])[0] & 15,
+                [(record[1], record[5]) for record in self.dns_records(response) if record[0] == "answer"])
+
+    def test_wildcard_answers_only_for_names_that_do_not_exist(self):
+        self.share_pages()
+        exact, shared = (ipaddress.IPv4Address(value).packed for value in ("203.0.113.7", "203.0.113.8"))
+        for name in ("web-alice.share.example.com.", "a.b.share.example.com.", "*.share.example.com."):
+            self.assertEqual(self.ask(name), (0, [(name, shared)]))
+        self.assertEqual(self.ask("login.share.example.com."), (0, [("login.share.example.com.", exact)]))
+        self.assertEqual(self.ask("_acme-challenge.share.example.com.", 16)[1],
+                         [("_acme-challenge.share.example.com.", b"\x05token")])
+        self.assertEqual(self.ask("_acme-challenge.share.example.com."), (0, []))
+        self.assertEqual(self.ask("web-alice.share.example.com.", 28), (0, []))
+        # RFC 4592: an existing name ends the search, so its children are not covered.
+        self.assertEqual(self.ask("deep.login.share.example.com."), (3, []))
+        self.assertEqual(self.ask("other.example.com."), (3, []))
+
+    def test_name_with_only_names_below_it_exists(self):
+        # NXDOMAIN here would make resolvers drop everything below (RFC 8020).
+        self.share_pages()
+        self.assertEqual(self.ask("share.example.com."), (0, []))
+        del authority.SERVICES["*.share.example.com."]
+        self.assertEqual(self.ask("share.example.com."), (0, []))
+        self.assertEqual(self.ask("web-alice.share.example.com."), (3, []))
+
+    def test_wildcard_answer_repeats_the_name_that_was_asked(self):
+        self.share_pages()
+        label = b"a.b"  # one label with a dot inside, which text cannot tell from two
+        query = struct.pack("!HHHHHH", 1, 0, 1, 0, 0, 0) + bytes([len(label)]) + label + \
+            authority.encode_name("share.example.com.") + struct.pack("!HH", 1, 1)
+        response = authority.dns_response(query)
+        self.assertEqual(struct.unpack("!H", response[2:4])[0] & 15, 3)
+
+    def test_wildcard_fails_like_any_service_and_is_transferred_as_itself(self):
+        self.share_pages()
+        authority.AXFR_ZONES = {"example.com."}
+        authority.AXFR_ALLOWED_CIDRS = [ipaddress.ip_network("192.0.2.0/24")]
+        messages = authority.axfr_messages(self.dns_query("example.com.", 252), "192.0.2.3")
+        self.assertIn("*.share.example.com.", [record[1] for message in messages for record in self.dns_records(message)])
+        authority.HEALTH["share"]["edge-b"].update(ready=False, statusCode=404)
+        with mock.patch.object(authority, "default_candidate", return_value=None):
+            self.assertEqual(self.ask("web-alice.share.example.com."), (2, []))
+        self.assertEqual(self.ask("app.example.com.")[0], 0)
+
+    def test_unusable_wildcard_is_left_out_without_holding_back_other_names(self):
+        services = {"app.example.com.": {"service": "app"}}
+        for name, probe_host in (("*.a.example.com.", ""), ("*.b.example.com.", "health.example.com"),
+                                 ("*.c.example.com.", "x.y.c.example.com"), ("d.*.example.com.", "d.x.example.com"),
+                                 ("*.other.test.", "health.other.test")):
+            services[name] = {"service": "share", "probeHost": probe_host}
+        services["*.good.example.com."] = {"service": "good", "probeHost": "Health.good.example.com."}
+        with tempfile.NamedTemporaryFile("w") as stream:
+            json.dump({"services": services, "zones": ["example.com."], "externalRecords": {}}, stream)
+            stream.flush()
+            authority.RECORDS_FILE = stream.name
+            self.assertTrue(authority.reload_records())
+        self.assertEqual(set(authority.SERVICES), {"app.example.com.", "*.good.example.com."})
+
     def test_known_name_without_requested_type_returns_nodata_with_soa(self):
         authority.AUTHORITY_ZONES = ["example.com."]
         with mock.patch.object(authority, "NAMESERVERS", ["ns1.example.com."]):

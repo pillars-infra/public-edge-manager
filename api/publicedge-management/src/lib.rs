@@ -76,6 +76,15 @@ pub fn domain(s: &str) -> Result<String, String> {
     }
     Ok(format!("{s}."))
 }
+/// A hostname, or *.NAME for every host below NAME. Registering a wildcard needs
+/// a probe host below it, which this API's schema cannot state, so the runtime
+/// may hold wildcards and they can be removed here, but not added.
+fn service_name(s: &str) -> Result<String, String> {
+    match s.strip_prefix("*.") {
+        Some(parent) => Ok(format!("*.{}", domain(parent)?)),
+        None => domain(s),
+    }
+}
 fn integer(v: &Value) -> Option<u64> {
     v.as_u64().or_else(|| {
         v.as_f64()
@@ -103,7 +112,7 @@ pub fn validate(v: &Value) -> Result<(), String> {
         }
     }
     for (k, v) in v["services"].as_object().unwrap() {
-        domain(k)?;
+        service_name(k)?;
         if v.is_null() {
             continue;
         }
@@ -209,13 +218,13 @@ pub fn desired(current: &Value, action: &str, p: &Value) -> Result<Value, String
             }
         }
         "service.delete" => {
-            out["services"][domain(string("domain")?)?] = Value::Null;
+            out["services"][service_name(string("domain")?)?] = Value::Null;
         }
         "service.reset" => {
             out["services"]
                 .as_object_mut()
                 .unwrap()
-                .remove(&domain(string("domain")?)?);
+                .remove(&service_name(string("domain")?)?);
         }
         "route.set" => {
             out["routes"][string("service")?] = p["paths"].clone();
@@ -299,6 +308,18 @@ mod tests {
             Value::Null
         );
         assert!(desired(&d, "runtime.reset", &json!({"section":"all","extra":1})).is_err());
+    }
+    #[test]
+    fn wildcards_are_kept_and_removed_but_not_added() {
+        let held = json!({"service":"share","probeHost":"health.share.example"});
+        let d = json!({"services":{"*.share.example.":held},"model":{},"routes":{}});
+        let kept = desired(&d, "model.set", &json!({"key":"capacityWeight","value":2})).unwrap();
+        assert_eq!(kept["services"], d["services"]);
+        let name = json!({"domain":"*.Share.example"});
+        let gone = desired(&d, "service.delete", &name).unwrap();
+        assert_eq!(gone["services"]["*.share.example."], Value::Null);
+        let add = json!({"domain":"*.other.example","definition":held});
+        assert!(desired(&d, "service.register", &add).is_err());
     }
     #[test]
     fn endpoints() {

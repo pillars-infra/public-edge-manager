@@ -162,6 +162,22 @@ def reload_nameservers():
         return False
 
 
+def wildcard_problem(name, definition, zones):
+    """Say why a name with an asterisk cannot be served; empty when it can."""
+    if "*" not in name:
+        return ""
+    suffix = name[1:]
+    if not name.startswith("*.") or "*" in suffix:
+        return "only the whole first label may be an asterisk"
+    if not any(suffix.endswith(f".{zone}") for zone in zones):
+        return "it is outside the configured zones"
+    probe_host = f"{str(definition.get('probeHost', '')).rstrip('.').lower()}."
+    label = probe_host.removesuffix(suffix)
+    if label == probe_host or not label or "." in label:
+        return "probeHost must be one label below it"
+    return ""
+
+
 def reload_records():
     """Atomically accept a projected ConfigMap update; retain last good data on error."""
     global RECORDS_DIGEST, SERVICE_DEFINITIONS, SERVICES, AUTHORITY_ZONES, EXTERNAL_RECORDS, RUNTIME_MODEL, EXPLICIT_SERVICE_WITHDRAWAL, MANAGED_EMPTY
@@ -204,8 +220,13 @@ def reload_records():
         explicit_withdrawal = not definitions and bool(payload["services"]) and any(value is None for value in runtime["services"].values())
         if (not definitions and not explicit_withdrawal and not managed_empty) or not isinstance(zones, list) or not isinstance(external, dict):
             raise ValueError("invalid record configuration")
-        services = {name: definition["service"] for name, definition in definitions.items()}
         authority_zones = sorted({f"{str(zone).rstrip('.').lower()}." for zone in zones if str(zone).strip()}, key=len, reverse=True)
+        for name, definition in list(definitions.items()):
+            # One unusable wildcard must not hold back changes to other names.
+            if problem := wildcard_problem(name, definition, authority_zones):
+                print(f"wildcard {name} is not served: {problem}", flush=True)
+                del definitions[name]
+        services = {name: definition["service"] for name, definition in definitions.items()}
         external_records = {f"{name.rstrip('.').lower()}.": records for name, records in external.items()}
         for name, records in external_records.items():
             zone = next((zone for zone in authority_zones if name == zone or name.endswith(f".{zone}")), None)
@@ -377,7 +398,7 @@ def candidates_from_public_edges(service_definitions=None):
                 endpoint = {**endpoint, "type": "PublicIP", "value": ingress["address"], "probeAddress": ingress["address"]}
                 probes = {definition["service"]: f"https://{ingress['hostname']}:{ingress['port']}{ingress['path']}"
                           for hostname, definition in (SERVICE_DEFINITIONS if service_definitions is None else service_definitions).items()
-                          if hostname.rstrip(".") == ingress["hostname"]}
+                          if (definition.get("probeHost", "") if hostname.startswith("*.") else hostname).rstrip(".") == ingress["hostname"]}
         service_evidence = (service_assessment(discovery, federation_evidence, federation_get,
                                               FABRIC_EVIDENCE_API_GROUP, FABRIC_EVIDENCE_API_VERSION, NODE)
                             if federation_evidence is not None and federation_evidence["eligible"] else None)
@@ -1261,6 +1282,29 @@ def matching_authority_zone(name):
     )
 
 
+def find_service(name, zone):
+    """Return the service that answers for a name in a zone, and whether the name exists.
+
+    Follows RFC 4592: a wildcard covers only names below its closest existing
+    parent, and a name that merely has other names below it exists too.
+    """
+    services, external = SERVICES, EXTERNAL_RECORDS
+    if name in services:
+        return services[name], True
+
+    def exists(candidate):
+        return (candidate == zone or candidate in services or candidate in external or
+                any(other.endswith(f".{candidate}") for names in (services, external) for other in names))
+
+    if exists(name):
+        return None, True
+    parent = name.partition(".")[2]
+    while not exists(parent):
+        parent = parent.partition(".")[2]
+    service = services.get(f"*.{parent}")
+    return service, service is not None
+
+
 def soa_rr(zone, serial=None):
     if serial is None:
         serial = zone_serial(zone) if zone in AXFR_ZONES else int(time.strftime("%Y%m%d") + "01")
@@ -1483,8 +1527,10 @@ def dns_response(query, source_ip=""):
     answers = []
     authorities = []
     rcode = 0
-    service = SERVICES.get(name)
     zone = matching_authority_zone(name) if AUTHORITY_ZONES else None
+    service, name_exists = find_service(name, zone) if zone else (SERVICES.get(name), False)
+    if service and encode_name(name) != query[12:offset].lower():
+        service, name_exists = None, False  # a label with a dot inside it is not this name
     authoritative = not AUTHORITY_ZONES or zone is not None
 
     if not authoritative:
@@ -1503,7 +1549,6 @@ def dns_response(query, source_ip=""):
         elif qtype == 6:
             answers.append(soa_rr(name))
     else:
-        name_exists = service is not None or name == zone or name in EXTERNAL_RECORDS
         if not name_exists:
             rcode = 3
         elif name == zone and qtype == 2:
@@ -1786,6 +1831,9 @@ def main():
         raise RuntimeError("unable to load nameserver election")
     if CANDIDATES_FILE and not reload_candidates_file():
         raise RuntimeError("unable to load candidate publication")
+    for name, definition in SERVICE_DEFINITIONS.items():
+        if problem := wildcard_problem(name, definition, AUTHORITY_ZONES):
+            raise RuntimeError(f"wildcard {name} cannot be served: {problem}")
     for name, records in EXTERNAL_RECORDS.items():
         zone = matching_authority_zone(name)
         if not zone or name == zone or name in SERVICES or not records:

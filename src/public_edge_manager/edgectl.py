@@ -73,10 +73,17 @@ def dns_name(value):
     return name
 
 
+def service_name(value):
+    """A hostname, or *.NAME for every host below NAME."""
+    if isinstance(value, str) and value.startswith("*."):
+        return f"*.{dns_name(value[2:])}"
+    return dns_name(value)
+
+
 def validate(args):
     """Reject invalid operational intent before fetching or changing cluster state."""
     if args.command in ("service-register", "service-delete", "service-reset"):
-        dns_name(args.domain)
+        domain = service_name(args.domain)
     if args.command == "service-register":
         if not args.service.strip() or not args.service_class.strip():
             raise ValueError("service and class must not be empty")
@@ -84,6 +91,10 @@ def validate(args):
             raise ValueError("probe path must start with / and contain no line breaks")
         if args.probe_host:
             dns_name(args.probe_host)
+        if domain.startswith("*."):
+            label, _, parent = args.probe_host.rstrip(".").lower().partition(".")
+            if not label or parent != domain[2:]:
+                raise ValueError(f"a wildcard needs a probe host one label below it, such as health.{domain[2:]}")
         if args.accepted_statuses:
             try:
                 statuses = [int(value) for value in args.accepted_statuses.split(",")]
@@ -204,7 +215,7 @@ def validate_document(document):
     for key, value in document["model"].items():
         validate(argparse.Namespace(command="model-set", key=key, value=json.dumps(value)))
     for domain, definition in document["services"].items():
-        dns_name(domain)
+        service_name(domain)
         if definition is None:
             continue
         allowed = {"service", "class", "probePath", "probeHost", "acceptedStatuses"}
