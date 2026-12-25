@@ -240,6 +240,10 @@
           "type": "integer",
           "minimum": 1
         },
+        "minimumAuthorityCapacityMbps": {
+          "type": "integer",
+          "minimum": 1
+        },
         "clusterInventoryConfigMap": {
           "type": "object",
           "additionalProperties": false,

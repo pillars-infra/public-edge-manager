@@ -32,6 +32,7 @@ INTERVAL = max(5, int(os.getenv("DISCOVERY_INTERVAL_SECONDS", "15")))
 PROBE_TIMEOUT = max(0.2, float(os.getenv("DISCOVERY_PROBE_TIMEOUT_SECONDS", "2")))
 DEFAULT_CAPACITY = max(1, int(os.getenv("DEFAULT_CAPACITY_MBPS", "100")))
 MINIMUM_CAPACITY = max(1, int(os.getenv("MINIMUM_CAPACITY_MBPS", "100")))
+MINIMUM_AUTHORITY_CAPACITY = max(1, int(os.getenv("MINIMUM_AUTHORITY_CAPACITY_MBPS", str(MINIMUM_CAPACITY))))
 EXCLUDED_NODE_NAMES = set(json.loads(os.getenv("EXCLUDED_NODE_NAMES_JSON", "[]")))
 EXCLUDED_AUTHORITY_NODE_NAMES = set(json.loads(os.getenv("EXCLUDED_AUTHORITY_NODE_NAMES_JSON", "[]")))
 CLUSTER_INVENTORY_NAMESPACE = os.getenv("CLUSTER_INVENTORY_NAMESPACE", "")
@@ -145,12 +146,13 @@ def node_ready(node):
                for item in node.get("status", {}).get("conditions", []))
 
 
-def dns_host_eligible(node, public_ip, uid):
+def dns_host_eligible(node, public_ip, uid, node_capacity):
     # Authoritative DNS must survive a transient Gateway listener failure.
     # Its DaemonSet uses this label for scheduling, so tying the label to a
     # probe of the same public delivery path can remove every DNS endpoint.
     return bool(node.get("metadata", {}).get("name") not in EXCLUDED_AUTHORITY_NODE_NAMES and
-                public_ip and uid and node_ready(node))
+                public_ip and uid and node_ready(node) and
+                node_capacity >= MINIMUM_AUTHORITY_CAPACITY)
 
 
 def dns_transport_ready(public_ip, zone, tcp, record_type=6):
@@ -165,20 +167,22 @@ def dns_transport_ready(public_ip, zone, tcp, record_type=6):
     return False
 
 
-def dns_authority_candidate(node, public_ip, uid, node_capacity, inventory=None):
-    """Qualify public DNS independently of ingress and fabric path evidence."""
-    if not (PARENT_ZONE and CHILD_ZONES and
-            dns_host_eligible(node, public_ip, uid)):
-        return None
+def delegated_dns_ready(public_ip):
     transports = [(public_ip, zone, tcp, 6) for zone in CHILD_ZONES for tcp in (False, True)]
     transports += [(public_ip, zone, tcp, 1) for zone in ADDRESS_ZONES for tcp in (False, True)]
     transports += [(public_ip, name, tcp, 1) for name in REQUIRED_ADDRESS_NAMES for tcp in (False, True)]
     # Run independent zone/transport checks together so the 2s timeout does
     # not multiply by the number of delegated zones during a partial outage.
     with ThreadPoolExecutor(max_workers=min(12, len(transports))) as executor:
-        results = executor.map(lambda args: dns_transport_ready(*args), transports)
-        ready = all(results)
-    if not ready:
+        return all(executor.map(lambda args: dns_transport_ready(*args), transports))
+
+
+def dns_authority_candidate(node, public_ip, uid, node_capacity, inventory=None):
+    """Qualify public DNS independently of ingress and fabric path evidence."""
+    if not (PARENT_ZONE and CHILD_ZONES and
+            dns_host_eligible(node, public_ip, uid, node_capacity)):
+        return None
+    if not delegated_dns_ready(public_ip):
         return None
     _, region = locality(node, inventory)
     return {"uid": uid, "ip": public_ip, "legacyNs": legacy_nameserver_name(uid),
@@ -224,14 +228,32 @@ def external_authority_candidate(authority, evidence=None):
             return None
         return {"uid": f"external:{authority['id']}", "ip": str(address), "legacyNs": nameserver,
                 "region": authority["region"], "capacity": authority.get("capacityMbps", 0)}
-    transports = [(str(address), zone, tcp, 6) for zone in CHILD_ZONES for tcp in (False, True)]
-    transports += [(str(address), zone, tcp, 1) for zone in ADDRESS_ZONES for tcp in (False, True)]
-    transports += [(str(address), name, tcp, 1) for name in REQUIRED_ADDRESS_NAMES for tcp in (False, True)]
-    with ThreadPoolExecutor(max_workers=min(12, len(transports))) as executor:
-        if not all(executor.map(lambda args: dns_transport_ready(*args), transports)):
-            return None
+    if not delegated_dns_ready(str(address)):
+        return None
     return {"uid": f"external:{authority['id']}", "ip": str(address), "legacyNs": nameserver,
             "region": authority["region"], "capacity": authority.get("capacityMbps", 0)}
+
+
+def peer_authority_candidate(edge):
+    """Admit an edge advertised by a peer cluster under the local node rule."""
+    metadata = edge.get("metadata", {})
+    spec = edge.get("spec", {})
+    endpoint = spec.get("endpoint", {})
+    if (metadata.get("labels", {}).get(f"{API_GROUP}/federated") != "true" or not PARENT_ZONE or
+            not CHILD_ZONES or not spec.get("enabled", True) or spec.get("draining", False) or
+            endpoint.get("type") != "PublicIP" or
+            spec.get("capacityMbps", 0) < MINIMUM_AUTHORITY_CAPACITY):
+        return None
+    try:
+        address = ipaddress.ip_address(endpoint["value"])
+    except (KeyError, ValueError):
+        return None
+    if address.version != 4 or not address.is_global or not delegated_dns_ready(str(address)):
+        return None
+    cluster = spec.get("discovery", {}).get("clusterRef", "")
+    return {"uid": f"peer:{cluster}/{metadata['name']}", "ip": str(address),
+            "legacyNs": f"ns-{metadata['name']}.{PARENT_ZONE}.",
+            "region": spec.get("region", "unknown"), "capacity": spec["capacityMbps"]}
 
 
 def assessment_by_node(payload):
@@ -654,6 +676,11 @@ def reconcile():
     ) if candidate]
     external_by_ip = {item["ip"]: item for item in external_candidates}
     authorities = list(external_candidates)
+    # An explicit external entry keeps its published nameserver name, also while unhealthy.
+    external_addresses = {item["address"] for item in EXTERNAL_AUTHORITIES if item.get("enabled", False)}
+    authorities += [candidate for candidate in (
+        peer_authority_candidate(edge) for edge in existing_items
+        if edge.get("spec", {}).get("endpoint", {}).get("value") not in external_addresses) if candidate]
     for node in nodes:
         name = node.get("metadata", {}).get("name", "")
         uid = node.get("metadata", {}).get("uid", "")
@@ -673,7 +700,7 @@ def reconcile():
         if public_ip in external_by_ip:
             authority = None
         patch_node_labels(node, gateway_ready,
-                          dns_host_eligible(node, public_ip, uid),
+                          dns_host_eligible(node, public_ip, uid, node_capacity),
                           bool(authority or public_ip in external_by_ip))
         if authority:
             authorities.append(authority)
