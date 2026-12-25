@@ -41,6 +41,9 @@ discovery:
   defaultCapacityMbps: 1
   # Nodes below this measured/configured uplink are never public exits.
   minimumCapacityMbps: 100
+  # DNS authorities use the same floor. Eligible nodes and federated edges are
+  # then admitted by public UDP/TCP answers for every delegated zone.
+  minimumAuthorityCapacityMbps: 100
   # Public Edge ingress and DNS Authority exclusions are separate roles.
   excludedNodeNames: []
   excludedAuthorityNodeNames: []
