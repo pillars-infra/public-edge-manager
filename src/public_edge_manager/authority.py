@@ -1358,6 +1358,9 @@ def soa_rr(zone, serial=None):
 
 
 def zone_nameservers(zone):
+    for replica in RECORDS_REPLICAS:
+        if zone in replica.zones and replica.nameservers:
+            return list(replica.nameservers)
     with LOCK:
         primary = list(NAMESERVERS)
     return list(dict.fromkeys([*primary, *SECONDARY_NAMESERVERS_BY_ZONE.get(zone, [])]))

@@ -50,7 +50,7 @@ cp examples/values-example.yaml values-production.yaml
 
 helm install public-edge-manager \
   oci://ghcr.io/pillars-infra/charts/public-edge-manager \
-  --version 0.8.22 \
+  --version 0.8.23 \
   --namespace public-edge-system --create-namespace \
   --values values-production.yaml
 ```
