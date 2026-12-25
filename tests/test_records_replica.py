@@ -27,10 +27,10 @@ def owner(tmp_path):
     (tmp_path / "owner.pem").write_bytes(key.public_key().public_bytes(
         serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo))
 
-    def document(content=None, now=None, cluster="owner", signer=key):
+    def document(content=None, now=None, cluster="owner", signer=key, nameservers=()):
         content = content or records()
         return sign_snapshot(build_document(cluster, content["services"], content["zones"],
-                                            content["externalRecords"], now or time.time()), signer)
+                                            content["externalRecords"], now or time.time(), nameservers), signer)
     return document
 
 
@@ -188,3 +188,24 @@ def test_names_sharing_a_service_are_probed_separately(monkeypatch):
     assert authority.accepted_probe_status(ids["a"], 200) and not authority.accepted_probe_status(ids["a"], 401)
     assert authority.accepted_probe_status(ids["b"], 401) and not authority.accepted_probe_status(ids["b"], 200)
     assert authority.parse_records({**records(), "services": parsed[0]}) == parsed
+
+
+def test_replicated_zone_answers_the_owner_nameservers(monkeypatch, owner, replica):
+    names = ["ns1.example.test.", "ns2.example.test."]
+    now = time.time()
+    monkeypatch.setattr(authority, "NAMESERVERS", ["local.example.test."])
+    monkeypatch.setattr(authority, "RECORDS_REPLICAS", [replica])
+    assert replica.accept(owner(now=now), now)
+    assert authority.zone_nameservers(ZONE) == ["local.example.test."]
+    assert replica.accept(owner(now=now + 30, nameservers=names), now + 30)
+    assert authority.zone_nameservers(ZONE) == names
+    assert authority.zone_nameservers("local.test.") == ["local.example.test."]
+
+
+@pytest.mark.parametrize("names", ["ns.example.test.", ["relative"], ["."], ["bad_name.test."], ["n.test."] * 9])
+def test_invalid_owner_nameservers_keep_the_last_copy(owner, replica, names):
+    now = time.time()
+    replica.accept(owner(now=now, nameservers=["ns1.example.test."]), now)
+    with pytest.raises(ValueError, match="invalid nameservers"):
+        replica.accept(owner(now=now + 30, nameservers=names), now + 30)
+    assert replica.nameservers == ["ns1.example.test."]

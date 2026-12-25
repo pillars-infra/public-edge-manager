@@ -1,13 +1,14 @@
 """Share one cluster's DNS records with another cluster's authorities.
 
 The owner signs its effective records. A replica verifies them with a public
-key and serves only the zones it was granted; candidates, region policy, name
-servers and health probes always stay local to the replica.
+key and serves only the zones it was granted, with the name servers their owner
+delegates to; candidates, region policy and health probes stay local to the replica.
 """
 
 import hashlib
 import json
 import os
+import re
 import threading
 import time
 import urllib.request
@@ -21,6 +22,7 @@ KIND = "AuthorityRecords"
 MAX_BYTES = 2_000_000
 VALID_SECONDS = 900
 CLOCK_SKEW_SECONDS = 300
+NAMESERVER = re.compile(r"(?=.{1,254}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+")
 
 
 def iso(value):
@@ -35,12 +37,22 @@ def owning_zone(name, zones):
     return max((zone for zone in zones if name == zone or name.endswith(f".{zone}")), key=len, default=None)
 
 
-def build_document(cluster_ref, definitions, zones, external, now):
-    return {
+def build_document(cluster_ref, definitions, zones, external, now, nameservers=()):
+    document = {
         "schemaVersion": "v1", "kind": KIND, "clusterRef": cluster_ref,
         "policyVersion": int(now), "generatedAt": iso(now), "expiresAt": iso(now + VALID_SECONDS),
         "records": {"services": definitions, "zones": zones, "externalRecords": external},
     }
+    if nameservers:
+        document["nameservers"] = nameservers
+    return document
+
+
+def parse_nameservers(value):
+    if not isinstance(value, list) or len(value) > 8 or any(
+            not isinstance(name, str) or not NAMESERVER.fullmatch(name) for name in value):
+        raise ValueError("records document has invalid nameservers")
+    return list(dict.fromkeys(value))
 
 
 def overlay(definitions, zones, external, peers):
@@ -78,6 +90,7 @@ class Replica:
         self.parse = parse
         self.document = {}
         self.current = None  # (records, digest), replaced as one so readers never mix versions
+        self.nameservers = []
         self.last_sync = None
         self.error = "not synchronized"
         if not self.url.startswith("https://"):
@@ -97,9 +110,10 @@ class Replica:
         missing = set(self.zones) - set(records[1])
         if missing:
             raise ValueError(f"records document lacks granted zones: {', '.join(sorted(missing))}")
-        digest = hashlib.sha256(canonical_json(verified["records"])).hexdigest()
+        nameservers = parse_nameservers(verified.get("nameservers", []))
+        digest = hashlib.sha256(canonical_json([verified["records"], nameservers])).hexdigest()
         changed = self.current is None or digest != self.current[1]
-        self.document, self.current = verified, (records, digest)
+        self.document, self.current, self.nameservers = verified, (records, digest), nameservers
         return changed
 
     def restore(self):
@@ -133,7 +147,7 @@ class Replica:
     def status(self):
         generated = self.document.get("policyVersion")
         return {
-            "zones": self.zones, "digest": self.current[1] if self.current else "", "generatedAt": self.document.get("generatedAt"),
+            "zones": self.zones, "nameservers": self.nameservers, "digest": self.current[1] if self.current else "", "generatedAt": self.document.get("generatedAt"),
             "lastSuccessfulSync": self.last_sync,
             "stalenessSeconds": None if generated is None else max(0, int(time.time() - generated)),
             "error": self.error,
@@ -143,7 +157,8 @@ class Replica:
 class Publisher:
     """Build and sign at most one document per interval, however many readers ask."""
 
-    def __init__(self, load, cluster_ref, key_path, cache_seconds=10):
+    def __init__(self, load, cluster_ref, key_path, cache_seconds=10, load_nameservers=lambda: []):
+        self.load_nameservers = load_nameservers
         self.load, self.cluster_ref, self.key_path = load, cluster_ref, key_path
         self.cache_seconds, self.lock = cache_seconds, threading.Lock()
         self.body, self.built = b"", 0
@@ -152,7 +167,7 @@ class Publisher:
         with self.lock:
             now = time.time()
             if not self.body or now - self.built >= self.cache_seconds:
-                document = build_document(self.cluster_ref, *self.load(), now)
+                document = build_document(self.cluster_ref, *self.load(), now, self.load_nameservers())
                 self.body = json.dumps(sign_snapshot(document, load_private_key(self.key_path)),
                                        separators=(",", ":")).encode()
                 self.built = now
@@ -188,14 +203,23 @@ def handler(publisher):
 
 def main():
     from .authority import parse_records
-    from .bundle_publisher import RECORDS_CONFIGMAP, RUNTIME_CONFIGMAP, configmap_json
+    from .bundle_publisher import NAMESERVER_CONFIGMAP, RECORDS_CONFIGMAP, RUNTIME_CONFIGMAP, configmap_json
 
     def load():
         return parse_records(configmap_json(RECORDS_CONFIGMAP, "records.json"),
                              configmap_json(RUNTIME_CONFIGMAP, "runtime.json"))
 
+    def load_nameservers():
+        try:
+            return parse_nameservers(configmap_json(NAMESERVER_CONFIGMAP, "nameservers.json")["nameservers"])
+        except Exception as exc:
+            # Records matter more than the list: replicas fall back to their own name servers.
+            print(f"nameservers not published: {type(exc).__name__}: {exc}", flush=True)
+            return []
+
     publisher = Publisher(load, os.environ["CLUSTER_REF"],
-                          os.getenv("RECORDS_SIGNING_KEY_FILE", "/etc/public-edge-records-signing/private-key.pem"))
+                          os.getenv("RECORDS_SIGNING_KEY_FILE", "/etc/public-edge-records-signing/private-key.pem"),
+                          load_nameservers=load_nameservers)
     ThreadingHTTPServer(("0.0.0.0", int(os.getenv("HTTP_PORT", "8080"))), handler(publisher)).serve_forever()
 
 

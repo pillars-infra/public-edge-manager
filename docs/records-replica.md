@@ -15,6 +15,9 @@ the owner under `recordsReplicas.sources` with the exact zones it may supply.
   below a granted zone, is never changed by the owner.
 - Local records already present in a granted zone are the starting copy until
   the first verified document arrives. Keep them there when you switch over.
+- The document also lists the name servers the owner delegates to. A replica
+  answers NS for the granted zones with that list, so it matches the parent
+  zone. Without a list it answers with its own name servers.
 - A fetch error, bad signature, expired or older document, or invalid content
   keeps the last accepted copy, without a time limit.
 - The copy survives a container restart but not a replaced Pod. A new Pod that
