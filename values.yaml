@@ -239,6 +239,23 @@ bundlePublisher:
   port: 18553
   hmacSecretName: ""
 
+# Sign this cluster's effective DNS records for authorities in other clusters.
+# The Secret holds private-key.pem (Ed25519). Exposing the ClusterIP Service
+# over HTTPS is the operator's decision.
+recordsPublisher:
+  enabled: false
+  clusterRef: ""
+  signingKeySecretRef: ""
+
+# Serve exact zones owned by other clusters from their signed records. Local
+# records in a granted zone are only the starting copy until the first verified
+# document arrives. The ConfigMap holds one <clusterRef>.pem public key each.
+recordsReplicas:
+  publicKeysConfigMap: ""
+  refreshSeconds: 30
+  # - {clusterRef: owner, url: https://..., zones: [service.example.com.]}
+  sources: []
+
 rbac:
   mutateIngresses: false
 
