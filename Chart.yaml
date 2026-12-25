@@ -2,8 +2,8 @@ apiVersion: v2
 name: public-edge-manager
 description: Region- and capacity-aware PublicEdge health authority for Kubernetes.
 type: application
-version: 0.8.21
-appVersion: "0.8.21"
+version: 0.8.22
+appVersion: "0.8.22"
 keywords: [public-edge, dns, external-dns, gateway-api, cilium, geo-routing]
 maintainers:
   - name: RE8CH Platform
@@ -13,6 +13,12 @@ annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/category: networking
   artifacthub.io/changes: |
+    - kind: added
+      description: Share signed DNS records between clusters and keep answering from the last verified copy when the owner is unreachable.
+    - kind: changed
+      description: Elect DNS authorities by public address and registered capacity across federated clusters.
+    - kind: fixed
+      description: Probe each host name of a shared service by its own definition.
     - kind: added
       description: Offer an opt-in TLS-only ClusterIP redirector behind existing HAProxy frontends.
     - kind: added
@@ -122,7 +128,7 @@ annotations:
       url: https://github.com/pillars-infra/public-edge-manager/issues
   artifacthub.io/images: |
     - name: public-edge-manager
-      image: ghcr.io/pillars-infra/public-edge-manager:0.8.21
+      image: ghcr.io/pillars-infra/public-edge-manager:0.8.22
       platforms:
         - linux/amd64
         - linux/arm64
