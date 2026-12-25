@@ -41,6 +41,41 @@ class ChartPlacementTests(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("helm"), "Helm is required for chart rendering")
+class PinnedTopologyTests(unittest.TestCase):
+    NODE_TAINTS = {"node.kubernetes.io/not-ready", "node.kubernetes.io/unreachable"}
+
+    def tolerations(self, *args):
+        output = subprocess.check_output([
+            "helm", "template", "pinned-test", str(ROOT),
+            "-f", str(ROOT / "tests/transfer-topology-values.yaml"),
+            "-s", "templates/transfer-topology.yaml", *args,
+        ], text=True)
+        pods = {item["metadata"]["name"]: item["spec"]["template"]["spec"]
+                for item in yaml.safe_load_all(output) if item and item["kind"] == "Deployment"}
+        self.assertEqual(set(pods), {"public-edge-manager-hidden-primary", "public-edge-manager-secondary-edge-us"})
+        self.assertTrue(all(pod["nodeName"] for pod in pods.values()))
+        return [pod["tolerations"] for pod in pods.values()]
+
+    def test_pinned_pods_are_not_evicted_from_their_only_node(self):
+        expected = [{"key": key, "operator": "Exists", "effect": "NoExecute"}
+                    for key in sorted(self.NODE_TAINTS)]
+        for tolerations in self.tolerations():
+            self.assertEqual(tolerations, expected)
+
+    def test_workload_tolerations_are_kept_without_restoring_eviction(self):
+        dedicated = {"key": "dedicated", "operator": "Exists", "effect": "NoSchedule"}
+        draining = {"key": "draining", "operator": "Exists", "effect": "NoExecute", "tolerationSeconds": 30}
+        finite = {"key": "node.kubernetes.io/unreachable", "operator": "Exists",
+                  "effect": "NoExecute", "tolerationSeconds": 300}
+        for tolerations in self.tolerations(
+                "--set-json", f"workload.tolerations={json.dumps([dedicated, draining, finite])}"):
+            self.assertIn(dedicated, tolerations)
+            self.assertIn(draining, tolerations)
+            self.assertNotIn(finite, tolerations)
+            self.assertLessEqual(self.NODE_TAINTS, {item["key"] for item in tolerations})
+
+
+@unittest.skipUnless(shutil.which("helm"), "Helm is required for chart rendering")
 class EntryPlacementTests(unittest.TestCase):
     def render(self, *args):
         output = subprocess.check_output([
