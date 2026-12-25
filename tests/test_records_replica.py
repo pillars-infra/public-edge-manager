@@ -172,3 +172,19 @@ def test_replica_requires_https(tmp_path):
     with pytest.raises(ValueError, match="HTTPS"):
         Replica({"clusterRef": "owner", "url": "http://owner.example.test/", "zones": [ZONE]},
                 str(tmp_path), str(tmp_path), authority.parse_records)
+
+
+def test_names_sharing_a_service_are_probed_separately(monkeypatch):
+    shared = {
+        f"a.{ZONE}": {**service("tools"), "acceptedStatuses": [200]},
+        f"b.{ZONE}": {**service("tools"), "acceptedStatuses": [401], "requireFederatedContract": True},
+        f"c.{ZONE}": {**service("tools"), "probeHost": f"a.{ZONE}", "acceptedStatuses": [200]},
+    }
+    parsed = authority.parse_records({**records(), "services": shared})
+    ids = {name.split(".")[0]: value["service"] for name, value in parsed[0].items()}
+    assert ids == {"a": "tools", "b": f"tools@b.{ZONE}".rstrip("."), "c": "tools"}
+    assert parsed[0][f"b.{ZONE}"]["requireFederatedContract"]
+    monkeypatch.setattr(authority, "SERVICE_DEFINITIONS", parsed[0])
+    assert authority.accepted_probe_status(ids["a"], 200) and not authority.accepted_probe_status(ids["a"], 401)
+    assert authority.accepted_probe_status(ids["b"], 401) and not authority.accepted_probe_status(ids["b"], 200)
+    assert authority.parse_records({**records(), "services": parsed[0]}) == parsed

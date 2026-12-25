@@ -181,6 +181,30 @@ def wildcard_problem(name, definition, zones):
     return ""
 
 
+def separate_probes(definitions):
+    """Give each differently probed name of one service its own health record.
+
+    The first name keeps the service id; the others become "<service>@<host>".
+    """
+    owners, required = {}, set()
+    for definition in definitions.values():
+        if definition.get("requireFederatedContract") is True:
+            required.add(definition.get("service"))
+    result = {}
+    for name in sorted(definitions):
+        definition = definitions[name]
+        service = definition.get("service")
+        host = str(definition.get("probeHost") or name).rstrip(".").lower()
+        contract = (host, definition.get("probePath", "/"), definition.get("probeTrust", "system"),
+                    tuple(sorted(definition.get("acceptedStatuses") or ())), definition.get("class", "web"))
+        if owners.setdefault(service, contract) != contract:
+            definition = {**definition, "service": f"{service}@{name.rstrip('.')}"}
+            if service in required:
+                definition["requireFederatedContract"] = True
+        result[name] = definition
+    return result
+
+
 def parse_records(payload, runtime=None):
     """Validate one cluster's records and return its services, zones and external records."""
     runtime = {"services": {}, "routes": {}, "model": {}, **(runtime or {})}
@@ -232,7 +256,7 @@ def parse_records(payload, runtime=None):
                     raise ValueError(f"external TXT {name} must fit in one DNS character-string")
             else:
                 ipaddress.IPv6Address(item["value"])
-    return definitions, authority_zones, external_records
+    return separate_probes(definitions), authority_zones, external_records
 
 
 def reload_records():
@@ -337,7 +361,7 @@ def kubernetes_patch(path, payload):
 
 def readiness_gate_ready(service):
     """Evaluate an optional, deployment-defined authority gate for a service."""
-    gate = READINESS_GATES.get(service)
+    gate = READINESS_GATES.get(service.partition("@")[0])
     if not gate:
         return True
     try:
