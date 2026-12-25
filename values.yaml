@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/pillars-infra/public-edge-manager
-  tag: "0.8.22"
+  tag: "0.8.23"
   digest: ""
   pullPolicy: IfNotPresent
 
