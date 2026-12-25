@@ -181,6 +181,68 @@
     "readinessGates": {
       "type": "object"
     },
+    "recordsPublisher": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "clusterRef": {
+          "type": "string",
+          "maxLength": 63,
+          "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        },
+        "signingKeySecretRef": {
+          "type": "string"
+        }
+      }
+    },
+    "recordsReplicas": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "publicKeysConfigMap": {
+          "type": "string"
+        },
+        "refreshSeconds": {
+          "type": "integer",
+          "minimum": 10
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "clusterRef",
+              "url",
+              "zones"
+            ],
+            "properties": {
+              "clusterRef": {
+                "type": "string",
+                "maxLength": 63,
+                "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+              },
+              "url": {
+                "type": "string",
+                "pattern": "^https://"
+              },
+              "zones": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "bundlePublisher": {
       "type": "object",
       "properties": {
@@ -237,6 +299,10 @@
           "minimum": 1
         },
         "minimumCapacityMbps": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minimumAuthorityCapacityMbps": {
           "type": "integer",
           "minimum": 1
         },
