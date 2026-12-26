@@ -45,9 +45,10 @@ def validate(requested_version: str | None = None) -> dict[str, object]:
     version = versions.pop()
     if requested_version and requested_version.removeprefix("v") != version:
         fail(f"release version {requested_version!r} does not match {version!r}")
-    readme = (ROOT / "README.md").read_text()
-    if f"--version {version}" not in readme:
-        fail(f"README install example does not use current version {version}")
+    for document in ("README.md", "README.zh-CN.md"):
+        readme = (ROOT / document).read_text()
+        if f"--version {version}" not in readme:
+            fail(f"{document} install example does not use current version {version}")
 
     artifacts = inventory.get("artifacts")
     if not isinstance(artifacts, list) or not artifacts:
@@ -67,6 +68,21 @@ def validate(requested_version: str | None = None) -> dict[str, object]:
             fail(f"{artifact_id}: reference must contain {{version}}")
         if not artifact.get("signed"):
             fail(f"{artifact_id}: signing method is not declared")
+
+    repository = inventory["project"]["repository"].removeprefix("https://github.com/")
+    owner = repository.split("/")[0]
+    image_repository = re.search(r'^  repository:\s*["\']?([^\s"\']+)', (ROOT / "values.yaml").read_text(), re.MULTILINE)
+    if not image_repository or image_repository.group(1) != f"ghcr.io/{repository}":
+        fail("default controller image does not match the publishing repository")
+    expected = {
+        "controller-image": f"ghcr.io/{repository}:{{version}}",
+        "routeros-authority-image": f"ghcr.io/{owner}/routeros-authority:v{{version}}",
+        "helm-chart": f"oci://ghcr.io/{owner}/charts/public-edge-manager:{{version}}",
+        "github-release-assets": f"https://github.com/{repository}/releases/tag/v{{version}}",
+    }
+    for artifact in artifacts:
+        if artifact["id"] in expected and artifact["reference"] != expected[artifact["id"]]:
+            fail(f"{artifact['id']}: reference does not match the publishing repository")
 
     required_kinds = {"oci-image", "helm-oci-chart", "github-release-assets"}
     if not required_kinds.issubset(kinds):

@@ -40,7 +40,7 @@ spec:
             - {name: GLOBALPING_MAX_MEASUREMENTS_PER_CYCLE, value: {{ .Values.globalping.maxMeasurementsPerCycle | quote }} }
             - {name: GLOBALPING_OUTPUT_CONFIGMAP, value: {{ .Values.globalping.outputConfigMap | quote }} }
             - {name: GLOBALPING_DNS_TARGETS_JSON, value: {{ default .Values.discovery.childZones .Values.globalping.dnsTargets | toJson | quote }} }
-            - {name: GLOBALPING_HTTP_TARGETS_JSON, value: {{ default (keys .Values.services | sortAlpha) .Values.globalping.httpTargets | toJson | quote }} }
+            - {name: GLOBALPING_HTTP_TARGETS_JSON, value: {{ default (include "public-edge-manager.httpTargets" . | fromJsonArray) .Values.globalping.httpTargets | toJson | quote }} }
             - {name: GLOBALPING_EDGE_HTTP_TARGETS_JSON, value: {{ .Values.globalping.edgeHttpTargets | toJson | quote }} }
             - {name: GLOBALPING_AUTHORITY_ADDRESSES_JSON, value: {{ .Values.globalping.extraAuthorityAddresses | toJson | quote }} }
           resources: {{ .Values.globalping.resources | toYaml | nindent 12 }}

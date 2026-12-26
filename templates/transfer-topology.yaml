@@ -18,7 +18,7 @@ spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       serviceAccountName: {{ include "public-edge-manager.name" . }}
-      tolerations: {{ .Values.workload.tolerations | toYaml | nindent 8 }}
+      tolerations: {{ include "public-edge-manager.pinnedTolerations" . | nindent 8 }}
       containers:
         - name: hidden-primary
           image: {{ include "public-edge-manager.image" . }}
@@ -76,7 +76,7 @@ spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       serviceAccountName: {{ include "public-edge-manager.name" $root }}
-      tolerations: {{ $root.Values.workload.tolerations | toYaml | nindent 8 }}
+      tolerations: {{ include "public-edge-manager.pinnedTolerations" $root | nindent 8 }}
       containers:
         - name: secondary
           image: {{ include "public-edge-manager.image" $root }}

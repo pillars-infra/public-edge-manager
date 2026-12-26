@@ -1,6 +1,6 @@
 image:
-  repository: ghcr.io/public-edge/public-edge-manager
-  tag: "0.8.15"
+  repository: ghcr.io/pillars-infra/public-edge-manager
+  tag: "0.8.23"
   digest: ""
   pullPolicy: IfNotPresent
 
@@ -16,6 +16,9 @@ api:
 
 nameservers: []
 services: {}
+# Explicitly allow a zero-service product installation; daily APIs own overlays.
+records:
+  managedEmpty: false
 readinessGates: {}
 
 discovery:
@@ -38,6 +41,9 @@ discovery:
   defaultCapacityMbps: 1
   # Nodes below this measured/configured uplink are never public exits.
   minimumCapacityMbps: 100
+  # DNS authorities use the same floor. Eligible nodes and federated edges are
+  # then admitted by public UDP/TCP answers for every delegated zone.
+  minimumAuthorityCapacityMbps: 100
   # Public Edge ingress and DNS Authority exclusions are separate roles.
   excludedNodeNames: []
   excludedAuthorityNodeNames: []
@@ -71,9 +77,11 @@ runtime:
   configMapName: public-edge-runtime
 
 redirector:
+  mode: node
   # Exact TLS SNI names may bypass the canonical HTTPS-terminating Gateway.
   # Values are L4 upstreams; TLS remains end-to-end and no credentials are held here.
   sniRoutes: {}
+  runtimeSni: {}
 
 workload:
   hostNetwork: true
@@ -234,6 +242,23 @@ bundlePublisher:
   port: 18553
   hmacSecretName: ""
 
+# Sign this cluster's effective DNS records for authorities in other clusters.
+# The Secret holds private-key.pem (Ed25519). Exposing the ClusterIP Service
+# over HTTPS is the operator's decision.
+recordsPublisher:
+  enabled: false
+  clusterRef: ""
+  signingKeySecretRef: ""
+
+# Serve exact zones owned by other clusters from their signed records. Local
+# records in a granted zone are only the starting copy until the first verified
+# document arrives. The ConfigMap holds one <clusterRef>.pem public key each.
+recordsReplicas:
+  publicKeysConfigMap: ""
+  refreshSeconds: 30
+  # - {clusterRef: owner, url: https://..., zones: [service.example.com.]}
+  sources: []
+
 rbac:
   mutateIngresses: false
 
@@ -252,3 +277,11 @@ federation:
   clusterRef: ""
   # Existing local Services only. AmongCluster owns their signed publication.
   sourceServices: []
+
+publicedge-api:
+  enabled: false
+
+# Independent L4 transit; does not enable DNS or terminate Among identities.
+# Each route explicitly selects customer edge nodes and permitted client CIDRs.
+udpTransit:
+  routes: []

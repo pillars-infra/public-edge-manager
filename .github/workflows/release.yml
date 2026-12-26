@@ -119,9 +119,14 @@ jobs:
       - name: Validate release version
         run: test "v$(helm show chart . | awk '/^version:/ {print $2}')" = "${GITHUB_REF_NAME}"
       - name: Publish Helm chart
+        env:
+          CONTROLLER_DIGEST: ${{ steps.image.outputs.digest }}
         run: |
+          python scripts/pin_release_chart.py --image "ghcr.io/${GITHUB_REPOSITORY}" --digest "$CONTROLLER_DIGEST"
           echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
           helm package . --destination dist
+          python scripts/pin_release_chart.py --image "ghcr.io/${GITHUB_REPOSITORY}" --digest "$CONTROLLER_DIGEST" \
+            --verify-archive "dist/public-edge-manager-${GITHUB_REF_NAME#v}.tgz"
           helm push dist/public-edge-manager-*.tgz "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER}/charts"
       - name: Sign Helm chart
         id: chart
@@ -208,14 +213,14 @@ jobs:
           cp "${{ steps.attest-manifest.outputs.bundle-path }}" dist/release-manifest.json.provenance.json
           jq -e '.spdxVersion and .packages' dist/*.spdx.json >/dev/null
           jq -e '.bomFormat == "CycloneDX" and .components' dist/*.cyclonedx.json >/dev/null
-          identity='^https://github.com/public-edge/public-edge-manager/.github/workflows/release.yml@refs/tags/v'
+          identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}"
           issuer='https://token.actions.githubusercontent.com'
           controller="ghcr.io/${GITHUB_REPOSITORY}@${CONTROLLER_DIGEST}"
           routeros="ghcr.io/${GITHUB_REPOSITORY_OWNER}/routeros-authority@${ROUTEROS_DIGEST}"
-          cosign verify --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" "$controller"
-          cosign verify --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" "$routeros"
+          cosign verify --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$controller"
+          cosign verify --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$routeros"
           verify_attestation() {
-            cosign verify-attestation --type "$2" --certificate-identity-regexp "$identity" \
+            cosign verify-attestation --type "$2" --certificate-identity "$identity" \
               --certificate-oidc-issuer "$issuer" "$1" >/dev/null
           }
           verify_attestation "$controller" spdxjson
@@ -224,9 +229,9 @@ jobs:
           verify_attestation "$routeros" cyclonedx
           chart=$(find dist -name 'public-edge-manager-*.tgz' -print -quit)
           cosign verify-blob --bundle "${chart}.bundle.json" \
-            --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" "$chart"
+            --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$chart"
           cosign verify-blob --bundle dist/release-manifest.json.bundle.json \
-            --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" dist/release-manifest.json
+            --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" dist/release-manifest.json
           gh attestation verify "oci://${controller}" --repo "$GITHUB_REPOSITORY"
           gh attestation verify "oci://${routeros}" --repo "$GITHUB_REPOSITORY"
           gh attestation verify "$chart" --repo "$GITHUB_REPOSITORY"

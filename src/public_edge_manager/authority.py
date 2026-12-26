@@ -16,6 +16,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from .records_replica import Replica, overlay as overlay_records
 from .route_snapshot import atomic_write_json, load_private_key, load_public_key, sign_snapshot, verify_snapshot
 from .selection import ScoreModel, score_candidate, stable_rank
 from .federation import resolve as resolve_federation, service_assessment, assess_service
@@ -114,8 +115,12 @@ FABRIC_NODE_API_AVAILABLE = False
 FABRIC_BUNDLE_FILE = os.getenv("FABRIC_BUNDLE_FILE", "")
 RECORDS_FILE = os.getenv("RECORDS_FILE", "")
 RUNTIME_FILE = os.getenv("RUNTIME_FILE", "")
+RECORDS_REPLICAS = []
+RECORDS_REPLICA_REFRESH_SECONDS = max(10, int(os.getenv("RECORDS_REPLICA_REFRESH_SECONDS", "30")))
 RECORDS_DIGEST = ""
 RUNTIME_MODEL = {}
+EXPLICIT_SERVICE_WITHDRAWAL = False
+MANAGED_EMPTY = False
 BUNDLE_FRESHNESS_FILE = os.getenv("BUNDLE_FRESHNESS_FILE", "")
 BUNDLE_MAX_AGE_SECONDS = max(300, int(os.getenv("BUNDLE_MAX_AGE_SECONDS", "86400")))
 
@@ -160,9 +165,103 @@ def reload_nameservers():
         return False
 
 
+def wildcard_problem(name, definition, zones):
+    """Say why a name with an asterisk cannot be served; empty when it can."""
+    if "*" not in name:
+        return ""
+    suffix = name[1:]
+    if not name.startswith("*.") or "*" in suffix:
+        return "only the whole first label may be an asterisk"
+    if not any(suffix.endswith(f".{zone}") for zone in zones):
+        return "it is outside the configured zones"
+    probe_host = f"{str(definition.get('probeHost', '')).rstrip('.').lower()}."
+    label = probe_host.removesuffix(suffix)
+    if label == probe_host or not label or "." in label:
+        return "probeHost must be one label below it"
+    return ""
+
+
+def separate_probes(definitions):
+    """Give each differently probed name of one service its own health record.
+
+    The first name keeps the service id; the others become "<service>@<host>".
+    """
+    owners, required = {}, set()
+    for definition in definitions.values():
+        if definition.get("requireFederatedContract") is True:
+            required.add(definition.get("service"))
+    result = {}
+    for name in sorted(definitions):
+        definition = definitions[name]
+        service = definition.get("service")
+        host = str(definition.get("probeHost") or name).rstrip(".").lower()
+        contract = (host, definition.get("probePath", "/"), definition.get("probeTrust", "system"),
+                    tuple(sorted(definition.get("acceptedStatuses") or ())), definition.get("class", "web"))
+        if owners.setdefault(service, contract) != contract:
+            definition = {**definition, "service": f"{service}@{name.rstrip('.')}"}
+            if service in required:
+                definition["requireFederatedContract"] = True
+        result[name] = definition
+    return result
+
+
+def parse_records(payload, runtime=None):
+    """Validate one cluster's records and return its services, zones and external records."""
+    runtime = {"services": {}, "routes": {}, "model": {}, **(runtime or {})}
+    if not isinstance(payload["services"], dict) or any(not isinstance(runtime.get(section), dict) for section in ("services", "routes", "model")):
+        raise ValueError("record services and runtime sections must be objects")
+    definitions = dict(payload["services"])
+    for name, definition in runtime.get("services", {}).items():
+        fqdn = f"{name.rstrip('.').lower()}."
+        if definition is None:
+            definitions.pop(fqdn, None)
+        else:
+            definitions[fqdn] = definition
+    for service, paths in runtime.get("routes", {}).items():
+        for definition in definitions.values():
+            if definition.get("service") == service:
+                definition["paths"] = paths
+    zones = payload["zones"]
+    external = payload["externalRecords"]
+    managed_empty = payload.get("managedEmpty", False)
+    if not isinstance(managed_empty, bool) or (managed_empty and payload["services"]):
+        raise ValueError("managedEmpty requires an explicitly empty base service inventory")
+    explicit_withdrawal = not definitions and bool(payload["services"]) and any(value is None for value in runtime["services"].values())
+    if (not definitions and not explicit_withdrawal and not managed_empty) or not isinstance(zones, list) or not isinstance(external, dict):
+        raise ValueError("invalid record configuration")
+    authority_zones = sorted({f"{str(zone).rstrip('.').lower()}." for zone in zones if str(zone).strip()}, key=len, reverse=True)
+    for name, definition in list(definitions.items()):
+        # One unusable wildcard must not hold back changes to other names.
+        if problem := wildcard_problem(name, definition, authority_zones):
+            print(f"wildcard {name} is not served: {problem}", flush=True)
+            del definitions[name]
+    external_records = {f"{name.rstrip('.').lower()}.": records for name, records in external.items()}
+    for name, records in external_records.items():
+        zone = next((zone for zone in authority_zones if name == zone or name.endswith(f".{zone}")), None)
+        if not zone or name == zone or name in definitions or not isinstance(records, list) or not records:
+            raise ValueError(f"external record {name} conflicts with a zone or managed service")
+        if not all(isinstance(item, dict) for item in records):
+            raise ValueError(f"external record {name} must contain record objects")
+        if any(item.get("type") not in ("A", "AAAA", "CNAME", "TXT") or not item.get("externalCDN") for item in records):
+            raise ValueError(f"external record {name} requires supported type and externalCDN marker")
+        if any(item["type"] == "CNAME" for item in records) and len(records) != 1:
+            raise ValueError(f"external CNAME {name} must be the only record at its name")
+        for item in records:
+            if item["type"] == "CNAME":
+                encode_name(item["value"])
+            elif item["type"] == "A":
+                ipaddress.IPv4Address(item["value"])
+            elif item["type"] == "TXT":
+                if not isinstance(item.get("value"), str) or len(item["value"].encode("utf-8")) > 255:
+                    raise ValueError(f"external TXT {name} must fit in one DNS character-string")
+            else:
+                ipaddress.IPv6Address(item["value"])
+    return separate_probes(definitions), authority_zones, external_records
+
+
 def reload_records():
     """Atomically accept a projected ConfigMap update; retain last good data on error."""
-    global RECORDS_DIGEST, SERVICE_DEFINITIONS, SERVICES, AUTHORITY_ZONES, EXTERNAL_RECORDS, RUNTIME_MODEL
+    global RECORDS_DIGEST, SERVICE_DEFINITIONS, SERVICES, AUTHORITY_ZONES, EXTERNAL_RECORDS, RUNTIME_MODEL, EXPLICIT_SERVICE_WITHDRAWAL, MANAGED_EMPTY
     if not RECORDS_FILE:
         return False
     try:
@@ -178,47 +277,18 @@ def reload_records():
                 runtime.update(json.loads(runtime_raw or b"{}"))
             except FileNotFoundError:
                 pass
-        digest = hashlib.sha256(raw + b"\0" + runtime_raw).hexdigest()
+        peers = [(replica.cluster_ref, replica.zones, *current)
+                 for replica in RECORDS_REPLICAS if (current := replica.current)]
+        digest = hashlib.sha256(b"\0".join(
+            [raw, runtime_raw, *(peer[3].encode() for peer in peers)])).hexdigest()
         if digest == RECORDS_DIGEST:
             return False
-        definitions = dict(payload["services"])
-        for name, definition in runtime.get("services", {}).items():
-            fqdn = f"{name.rstrip('.').lower()}."
-            if definition is None:
-                definitions.pop(fqdn, None)
-            else:
-                definitions[fqdn] = definition
-        for service, paths in runtime.get("routes", {}).items():
-            for definition in definitions.values():
-                if definition.get("service") == service:
-                    definition["paths"] = paths
-        zones = payload["zones"]
-        external = payload["externalRecords"]
-        if not isinstance(definitions, dict) or not definitions or not isinstance(zones, list) or not isinstance(external, dict):
-            raise ValueError("invalid record configuration")
+        definitions, authority_zones, external_records = overlay_records(
+            *parse_records(payload, runtime), [peer[:3] for peer in peers])
         services = {name: definition["service"] for name, definition in definitions.items()}
-        authority_zones = sorted({f"{str(zone).rstrip('.').lower()}." for zone in zones if str(zone).strip()}, key=len, reverse=True)
-        external_records = {f"{name.rstrip('.').lower()}.": records for name, records in external.items()}
-        for name, records in external_records.items():
-            zone = next((zone for zone in authority_zones if name == zone or name.endswith(f".{zone}")), None)
-            if not zone or name == zone or name in services or not isinstance(records, list) or not records:
-                raise ValueError(f"external record {name} conflicts with a zone or managed service")
-            if not all(isinstance(item, dict) for item in records):
-                raise ValueError(f"external record {name} must contain record objects")
-            if any(item.get("type") not in ("A", "AAAA", "CNAME", "TXT") or not item.get("externalCDN") for item in records):
-                raise ValueError(f"external record {name} requires supported type and externalCDN marker")
-            if any(item["type"] == "CNAME" for item in records) and len(records) != 1:
-                raise ValueError(f"external CNAME {name} must be the only record at its name")
-            for item in records:
-                if item["type"] == "CNAME":
-                    encode_name(item["value"])
-                elif item["type"] == "A":
-                    ipaddress.IPv4Address(item["value"])
-                elif item["type"] == "TXT":
-                    if not isinstance(item.get("value"), str) or len(item["value"].encode("utf-8")) > 255:
-                        raise ValueError(f"external TXT {name} must fit in one DNS character-string")
-                else:
-                    ipaddress.IPv6Address(item["value"])
+        managed_empty = payload.get("managedEmpty", False)
+        explicit_withdrawal = (not definitions and bool(payload["services"])
+                               and any(value is None for value in runtime["services"].values()))
         if not isinstance(runtime.get("model", {}), dict):
             raise ValueError("runtime model must be an object")
         with LOCK:
@@ -227,6 +297,8 @@ def reload_records():
                 if SERVICE_DEFINITIONS.get(name) == definition
             }
             previous_health = {service: HEALTH[service] for service in unchanged_services if service in HEALTH}
+            EXPLICIT_SERVICE_WITHDRAWAL = explicit_withdrawal
+            MANAGED_EMPTY = managed_empty
             SERVICE_DEFINITIONS = definitions
             SERVICES = services
             AUTHORITY_ZONES = authority_zones
@@ -289,7 +361,7 @@ def kubernetes_patch(path, payload):
 
 def readiness_gate_ready(service):
     """Evaluate an optional, deployment-defined authority gate for a service."""
-    gate = READINESS_GATES.get(service)
+    gate = READINESS_GATES.get(service.partition("@")[0])
     if not gate:
         return True
     try:
@@ -367,7 +439,7 @@ def candidates_from_public_edges(service_definitions=None):
                 endpoint = {**endpoint, "type": "PublicIP", "value": ingress["address"], "probeAddress": ingress["address"]}
                 probes = {definition["service"]: f"https://{ingress['hostname']}:{ingress['port']}{ingress['path']}"
                           for hostname, definition in (SERVICE_DEFINITIONS if service_definitions is None else service_definitions).items()
-                          if hostname.rstrip(".") == ingress["hostname"]}
+                          if (definition.get("probeHost", "") if hostname.startswith("*.") else hostname).rstrip(".") == ingress["hostname"]}
         service_evidence = (service_assessment(discovery, federation_evidence, federation_get,
                                               FABRIC_EVIDENCE_API_GROUP, FABRIC_EVIDENCE_API_VERSION, NODE)
                             if federation_evidence is not None and federation_evidence["eligible"] else None)
@@ -756,6 +828,7 @@ def probe_all():
         (candidate, service, url)
         for candidate in CANDIDATES
         for service, url in candidate.get("probes", {}).items()
+        if service in SERVICES.values()
     ]
     # A release may expose dozens of services. Creating one thread per
     # candidate/service pair can exhaust a small CPU quota and starve the HTTP
@@ -1250,6 +1323,29 @@ def matching_authority_zone(name):
     )
 
 
+def find_service(name, zone):
+    """Return the service that answers for a name in a zone, and whether the name exists.
+
+    Follows RFC 4592: a wildcard covers only names below its closest existing
+    parent, and a name that merely has other names below it exists too.
+    """
+    services, external = SERVICES, EXTERNAL_RECORDS
+    if name in services:
+        return services[name], True
+
+    def exists(candidate):
+        return (candidate == zone or candidate in services or candidate in external or
+                any(other.endswith(f".{candidate}") for names in (services, external) for other in names))
+
+    if exists(name):
+        return None, True
+    parent = name.partition(".")[2]
+    while not exists(parent):
+        parent = parent.partition(".")[2]
+    service = services.get(f"*.{parent}")
+    return service, service is not None
+
+
 def soa_rr(zone, serial=None):
     if serial is None:
         serial = zone_serial(zone) if zone in AXFR_ZONES else int(time.strftime("%Y%m%d") + "01")
@@ -1262,6 +1358,9 @@ def soa_rr(zone, serial=None):
 
 
 def zone_nameservers(zone):
+    for replica in RECORDS_REPLICAS:
+        if zone in replica.zones and replica.nameservers:
+            return list(replica.nameservers)
     with LOCK:
         primary = list(NAMESERVERS)
     return list(dict.fromkeys([*primary, *SECONDARY_NAMESERVERS_BY_ZONE.get(zone, [])]))
@@ -1472,8 +1571,10 @@ def dns_response(query, source_ip=""):
     answers = []
     authorities = []
     rcode = 0
-    service = SERVICES.get(name)
     zone = matching_authority_zone(name) if AUTHORITY_ZONES else None
+    service, name_exists = find_service(name, zone) if zone else (SERVICES.get(name), False)
+    if service and encode_name(name) != query[12:offset].lower():
+        service, name_exists = None, False  # a label with a dot inside it is not this name
     authoritative = not AUTHORITY_ZONES or zone is not None
 
     if not authoritative:
@@ -1492,7 +1593,6 @@ def dns_response(query, source_ip=""):
         elif qtype == 6:
             answers.append(soa_rr(name))
     else:
-        name_exists = service is not None or name == zone or name in EXTERNAL_RECORDS
         if not name_exists:
             rcode = 3
         elif name == zone and qtype == 2:
@@ -1678,6 +1778,24 @@ def snapshot_sync_loop():
         time.sleep(ROUTE_SNAPSHOT_REFRESH_SECONDS)
 
 
+def start_records_replicas():
+    """Restore verified copies, try the owners once, then keep following them."""
+    for config in json.loads(os.getenv("RECORDS_REPLICAS_JSON", "[]")):
+        replica = Replica(config, "/etc/public-edge-replica-keys", "/var/lib/public-edge-replicas", parse_records)
+        replica.restore()
+        replica.refresh(USER_AGENT)
+        RECORDS_REPLICAS.append(replica)
+    if RECORDS_REPLICAS:
+        threading.Thread(target=records_replica_loop, daemon=True).start()
+
+
+def records_replica_loop():
+    while True:
+        time.sleep(RECORDS_REPLICA_REFRESH_SECONDS)
+        for replica in RECORDS_REPLICAS:
+            replica.refresh(USER_AGENT)
+
+
 class HTTPHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -1713,6 +1831,8 @@ class HTTPHandler(BaseHTTPRequestHandler):
             last = sync.get("lastSuccessfulSync")
             payload = json.dumps({
                 "role": DNS_TRANSFER_ROLE,
+                "mode": "managed-idle" if MANAGED_EMPTY and not SERVICES else "active",
+                "activeServices": len(SERVICES),
                 "serials": {zone: zone_serial(zone) for zone in sorted(AXFR_ZONES)},
                 "snapshotRevision": snapshot.get("gitRevision", sync.get("revision", "")),
                 "lastSuccessfulSync": last,
@@ -1720,6 +1840,7 @@ class HTTPHandler(BaseHTTPRequestHandler):
                 "regions": snapshot.get("regions", {}),
                 "syncError": sync.get("error", ""),
                 "xot": {"serials": transferred, **xot_sync},
+                "recordsReplicas": {replica.cluster_ref: replica.status() for replica in RECORDS_REPLICAS},
             }, separators=(",", ":")).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -1767,12 +1888,16 @@ def main():
         os.unlink(DNS_READY_MARKER)
     except FileNotFoundError:
         pass
+    start_records_replicas()
     if RECORDS_FILE and not reload_records():
         raise RuntimeError("unable to load record configuration")
     if NAMESERVERS_FILE and not reload_nameservers():
         raise RuntimeError("unable to load nameserver election")
     if CANDIDATES_FILE and not reload_candidates_file():
         raise RuntimeError("unable to load candidate publication")
+    for name, definition in SERVICE_DEFINITIONS.items():
+        if problem := wildcard_problem(name, definition, AUTHORITY_ZONES):
+            raise RuntimeError(f"wildcard {name} cannot be served: {problem}")
     for name, records in EXTERNAL_RECORDS.items():
         zone = matching_authority_zone(name)
         if not zone or name == zone or name in SERVICES or not records:
@@ -1792,7 +1917,7 @@ def main():
                     raise RuntimeError(f"external TXT {name} must fit in one DNS character-string")
             else:
                 ipaddress.IPv6Address(item["value"])
-    if not SERVICE_DEFINITIONS:
+    if not SERVICE_DEFINITIONS and not EXPLICIT_SERVICE_WITHDRAWAL and not MANAGED_EMPTY:
         raise RuntimeError("SERVICES_JSON must configure at least one public service")
     if not NAMESERVERS:
         raise RuntimeError("NAMESERVERS must configure at least one authoritative nameserver")
