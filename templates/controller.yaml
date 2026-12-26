@@ -53,6 +53,7 @@ spec:
             - {name: DISCOVERY_PROBE_TIMEOUT_SECONDS, value: {{ .Values.discovery.probeTimeoutSeconds | quote }}}
             - {name: DEFAULT_CAPACITY_MBPS, value: {{ .Values.discovery.defaultCapacityMbps | quote }}}
             - {name: MINIMUM_CAPACITY_MBPS, value: {{ .Values.discovery.minimumCapacityMbps | quote }}}
+            - {name: MINIMUM_AUTHORITY_CAPACITY_MBPS, value: {{ .Values.discovery.minimumAuthorityCapacityMbps | quote }}}
             - {name: EXCLUDED_NODE_NAMES_JSON, value: {{ .Values.discovery.excludedNodeNames | toJson | quote }}}
             - {name: EXCLUDED_AUTHORITY_NODE_NAMES_JSON, value: {{ .Values.discovery.excludedAuthorityNodeNames | toJson | quote }}}
             {{- with .Values.discovery.clusterInventoryConfigMap }}

@@ -2,17 +2,33 @@ apiVersion: v2
 name: public-edge-manager
 description: Region- and capacity-aware PublicEdge health authority for Kubernetes.
 type: application
-version: 0.8.15
-appVersion: "0.8.15"
+version: 0.8.23
+appVersion: "0.8.23"
 keywords: [public-edge, dns, external-dns, gateway-api, cilium, geo-routing]
 maintainers:
   - name: RE8CH Platform
-home: https://github.com/public-edge/public-edge-manager
-sources: [https://github.com/public-edge/public-edge-manager]
+home: https://github.com/pillars-infra/public-edge-manager
+sources: [https://github.com/pillars-infra/public-edge-manager]
 annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/category: networking
   artifacthub.io/changes: |
+    - kind: added
+      description: Publish the elected DNS authorities with the signed records, so clusters that share a zone answer the same name servers as the parent delegation.
+    - kind: added
+      description: Share signed DNS records between clusters and keep answering from the last verified copy when the owner is unreachable.
+    - kind: changed
+      description: Elect DNS authorities by public address and registered capacity across federated clusters.
+    - kind: fixed
+      description: Probe each host name of a shared service by its own definition.
+    - kind: added
+      description: Offer an opt-in TLS-only ClusterIP redirector behind existing HAProxy frontends.
+    - kind: added
+      description: Switch live TLS management entries between installation-defined upstreams through runtime SNI aliases.
+    - kind: fixed
+      description: Verify release signatures against the exact publishing repository workflow and tag after organization migration.
+    - kind: added
+      description: Expose independent customer-selected UDP transit edges for end-to-end authenticated Among sessions.
     - kind: fixed
       description: Reject failed HTTP body reads and bind federated DNS candidates to current endpoint and scoped TLS evidence.
     - kind: fixed
@@ -109,12 +125,17 @@ annotations:
       description: Expose probe.maxWorkers for installations with different service counts and CPU budgets.
   artifacthub.io/links: |
     - name: source
-      url: https://github.com/public-edge/public-edge-manager
+      url: https://github.com/pillars-infra/public-edge-manager
     - name: support
-      url: https://github.com/public-edge/public-edge-manager/issues
+      url: https://github.com/pillars-infra/public-edge-manager/issues
   artifacthub.io/images: |
     - name: public-edge-manager
-      image: ghcr.io/public-edge/public-edge-manager:0.8.15
+      image: ghcr.io/pillars-infra/public-edge-manager:0.8.23
       platforms:
         - linux/amd64
         - linux/arm64
+
+dependencies:
+  - name: publicedge-api
+    version: 0.1.0-candidate.1
+    condition: publicedge-api.enabled

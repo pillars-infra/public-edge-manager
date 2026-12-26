@@ -11,7 +11,7 @@ import os
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .authority import candidates_from_public_edges
+from .authority import candidates_from_public_edges, separate_probes
 from .controller import api
 
 
@@ -38,7 +38,7 @@ def build_payload(now=None):
             definitions.pop(fqdn, None)
         else:
             definitions[fqdn] = definition
-    candidates = candidates_from_public_edges(definitions)
+    candidates = candidates_from_public_edges(separate_probes(definitions))
     group = os.getenv("FABRIC_EVIDENCE_API_GROUP", "networking.re8ch.com")
     version = os.getenv("FABRIC_EVIDENCE_API_VERSION", "v1alpha2")
     resource = os.getenv("FABRIC_EVIDENCE_RESOURCE", "networkpathassessments")

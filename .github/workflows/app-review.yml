@@ -4,6 +4,10 @@ on:
   workflow_run:
     workflows: [CI, CodeQL, Security governance]
     types: [completed]
+  # pull_request_target is not used: every run of it in this repository ended
+  # in startup_failure, so the required check never appeared. CI also runs on
+  # ready_for_review, so a draft PR re-triggers this gate through workflow_run
+  # once it is marked ready, still running only the base-branch workflow.
 
 permissions:
   contents: read
@@ -16,6 +20,7 @@ jobs:
   approve:
     if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 50
     steps:
       # The App has metadata:read, contents:read, checks:read, actions:read,
       # and pull_requests:write. It is installed only on this repository.
@@ -44,21 +49,42 @@ jobs:
           fi
 
           pr=$(gh api "repos/${GH_REPO}/pulls/${pr_number}")
+          if [ "$(jq -r '.draft' <<<"$pr")" = true ]; then
+            echo "Draft pull request; the gate re-runs when it is marked ready."
+            exit 0
+          fi
           test "$(jq -r '.state' <<<"$pr")" = open
-          test "$(jq -r '.draft' <<<"$pr")" = false
           test "$(jq -r '.base.ref' <<<"$pr")" = main
           test "$(jq -r '.head.sha' <<<"$pr")" = "$HEAD_SHA"
           test "$(jq -r '.head.repo.full_name' <<<"$pr")" = "$GH_REPO"
 
-          checks=$(gh api "repos/${GH_REPO}/commits/${HEAD_SHA}/check-runs?per_page=100")
-          for required in test dependency-review CodeQL; do
-            conclusion=$(jq -r --arg required "$required" \
-              '[.check_runs[] | select(.name == $required)]
-               | sort_by(.completed_at) | last | .conclusion // ""' <<<"$checks")
-            if [ "$conclusion" != success ]; then
-              echo "Required check ${required} is ${conclusion:-missing}; not publishing policy check."
+          # Wait up to 45 minutes for the required checks on this exact head.
+          deadline=$(( $(date +%s) + 2700 ))
+          while :; do
+            checks=$(gh api "repos/${GH_REPO}/commits/${HEAD_SHA}/check-runs?per_page=100")
+            pending=""
+            for required in test dependency-review CodeQL; do
+              state=$(jq -r --arg required "$required" \
+                '[.check_runs[] | select(.name == $required)]
+                 | sort_by(.started_at) | last
+                 | if . == null then "missing" elif .status != "completed" then "pending" else .conclusion end' <<<"$checks")
+              case "$state" in
+                success) ;;
+                # CodeQL default setup reports neutral before its final result.
+                missing|pending|neutral) pending="${pending} ${required}" ;;
+                *) echo "Required check ${required} is ${state}; not publishing policy check."; exit 0 ;;
+              esac
+            done
+            [ -z "$pending" ] && break
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "Still waiting on:${pending}; not publishing policy check."
               exit 0
             fi
+            if [ "$(gh api "repos/${GH_REPO}/pulls/${pr_number}" --jq .head.sha)" != "$HEAD_SHA" ]; then
+              echo "Head moved; a newer run evaluates it."
+              exit 0
+            fi
+            sleep 30
           done
 
           reviews=$(gh api "repos/${GH_REPO}/pulls/${pr_number}/reviews?per_page=100")

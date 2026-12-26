@@ -106,13 +106,14 @@ class ControllerTests(unittest.TestCase):
     def test_candidate_requires_global_external_ip_and_fresh_path(self):
         self.assertEqual(controller.global_external_ip(node()), "8.8.8.8")
         self.assertEqual(controller.global_external_ip(node(address="10.0.0.1")), "")
-        self.assertTrue(controller.dns_host_eligible(node(), "8.8.8.8", "uid-1"))
-        self.assertFalse(controller.dns_host_eligible(node(), "", "uid-1"))
+        self.assertTrue(controller.dns_host_eligible(node(), "8.8.8.8", "uid-1", 100))
+        self.assertFalse(controller.dns_host_eligible(node(), "8.8.8.8", "uid-1", 99))
+        self.assertFalse(controller.dns_host_eligible(node(), "", "uid-1", 100))
         not_ready = node()
         not_ready["status"]["conditions"][0]["status"] = "False"
-        self.assertFalse(controller.dns_host_eligible(not_ready, "8.8.8.8", "uid-1"))
+        self.assertFalse(controller.dns_host_eligible(not_ready, "8.8.8.8", "uid-1", 100))
         with mock.patch.object(controller, "EXCLUDED_AUTHORITY_NODE_NAMES", {"edge"}):
-            self.assertFalse(controller.dns_host_eligible(node(), "8.8.8.8", "uid-1"))
+            self.assertFalse(controller.dns_host_eligible(node(), "8.8.8.8", "uid-1", 100))
         self.assertTrue(controller.assessment_ready(assessment()))
         self.assertFalse(controller.assessment_ready(assessment(state="Stale")))
         stale = assessment()
@@ -128,8 +129,8 @@ class ControllerTests(unittest.TestCase):
             self.assertEqual(selected["ip"], "8.8.8.8")
             self.assertEqual(query.call_count, 4)
             query.reset_mock()
-            self.assertIsNotNone(controller.dns_authority_candidate(candidate, "8.8.8.8", "uid-1", 1))
-            self.assertEqual(query.call_count, 4)
+            self.assertIsNone(controller.dns_authority_candidate(candidate, "8.8.8.8", "uid-1", 99))
+            query.assert_not_called()
             query.reset_mock()
             query.return_value = False
             self.assertIsNone(controller.dns_authority_candidate(candidate, "8.8.8.8", "uid-1", 1000))
@@ -137,6 +138,26 @@ class ControllerTests(unittest.TestCase):
             query.reset_mock()
             self.assertIsNone(controller.dns_authority_candidate(candidate, "8.8.8.8", "uid-1", 1000))
             query.assert_not_called()
+
+    def test_peer_edge_becomes_authority_only_when_eligible_and_answering(self):
+        def edge(address="8.8.8.8", federated="true", **spec):
+            return {"metadata": {"name": "peer-1", "labels": {"networking.re8ch.com/federated": federated}},
+                    "spec": {"enabled": True, "capacityMbps": 400, "region": "eu",
+                             "endpoint": {"type": "PublicIP", "value": address},
+                             "discovery": {"clusterRef": "peer"}, **spec}}
+        with mock.patch.object(controller, "PARENT_ZONE", "example.com"), \
+             mock.patch.object(controller, "CHILD_ZONES", ["api.example.com"]), \
+             mock.patch.object(controller, "dns_transport_ready", return_value=True) as query:
+            self.assertEqual(controller.peer_authority_candidate(edge()), {
+                "uid": "peer:peer/peer-1", "ip": "8.8.8.8", "legacyNs": "ns-peer-1.example.com.",
+                "region": "eu", "capacity": 400})
+            query.reset_mock()
+            for rejected in (edge(capacityMbps=99), edge(draining=True), edge(enabled=False),
+                             edge(federated="false"), edge(address="10.0.0.1")):
+                self.assertIsNone(controller.peer_authority_candidate(rejected))
+            query.assert_not_called()
+            query.return_value = False
+            self.assertIsNone(controller.peer_authority_candidate(edge()))
 
     def test_dns_transport_requires_majority_of_three_replies(self):
         with mock.patch.object(controller, "dns_query", side_effect=[False, True, True]) as query:
@@ -320,3 +341,52 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(authority.ecs_address(packet, 12 + len(question)), "203.0.113.0")
         with mock.patch.object(authority, "CLIENT_AREA_CIDRS", {"US": ["203.0.113.0/24"]}):
             self.assertEqual(authority.client_area("203.0.113.0"), "US")
+
+
+class ReconcileErrorLoggingTest(unittest.TestCase):
+    def test_http_error_body_is_logged(self):
+        import io
+        import json
+        import urllib.error
+        error = urllib.error.HTTPError(
+            "https://api.cloudflare.com/client/v4/zones/z/dns_records", 400, "Bad Request", {},
+            io.BytesIO(b'{"success":false,"errors":[{"code":81058}]}'))
+        with mock.patch.object(controller, "reconcile", side_effect=error), \
+                mock.patch.object(controller.time, "sleep", side_effect=StopIteration), \
+                mock.patch("builtins.print") as printed:
+            with self.assertRaises(StopIteration):
+                controller.main()
+        line = json.loads(printed.call_args[0][0])
+        self.assertEqual(line["status"], 400)
+        self.assertIn("81058", line["body"])
+        self.assertTrue(line["url"].startswith("https://api.cloudflare.com/"))
+class AuthorityHysteresisTest(unittest.TestCase):
+    def setUp(self):
+        controller._AUTHORITY_LAST_READY.clear()
+
+    def test_recently_ready_authority_is_retained(self):
+        a = {"uid": "external:a", "legacyNs": "ns-a.example.", "ip": "192.0.2.1", "region": "r1"}
+        b = {"uid": "external:b", "legacyNs": "ns-b.example.", "ip": "192.0.2.2", "region": "r2"}
+        controller.retain_recent_authorities([a, b], 1000)
+        kept = controller.retain_recent_authorities([a], 1000 + controller.AUTHORITY_GRACE)
+        self.assertEqual({item["uid"] for item in kept}, {"external:a", "external:b"})
+
+    def test_authority_expires_after_grace(self):
+        a = {"uid": "external:a", "legacyNs": "ns-a.example.", "ip": "192.0.2.1", "region": "r1"}
+        controller.retain_recent_authorities([a], 1000)
+        self.assertEqual(controller.retain_recent_authorities([], 1001 + controller.AUTHORITY_GRACE), [])
+
+
+class CloudflareQuotaTest(unittest.TestCase):
+    def test_quota_error_is_reported(self):
+        import io
+        import urllib.error
+        error = urllib.error.HTTPError("https://api.cloudflare.com/client/v4/zones/z/dns_records", 400,
+                                       "Bad Request", {}, io.BytesIO(
+                                           b'{"success":false,"errors":[{"code":81045,"message":"Record quota exceeded."}]}'))
+        with mock.patch.object(controller, "CF_TOKEN", "t"), \
+                mock.patch.object(controller.urllib.request, "urlopen", side_effect=error), \
+                mock.patch("builtins.print") as printed:
+            with self.assertRaisesRegex(RuntimeError, "81045"):
+                controller.cloudflare("POST", "/zones/z/dns_records", {})
+        self.assertIn("CloudflareRecordQuotaExceeded", printed.call_args[0][0])

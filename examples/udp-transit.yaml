@@ -1,0 +1,8 @@
+udpTransit:
+  routes:
+    - name: among
+      nodeNames: [edge-a, edge-b]
+      listenPort: 30444
+      upstreamHost: gateway.example.net
+      upstreamPort: 8443
+      allowedSourceCIDRs: [192.0.2.0/24]

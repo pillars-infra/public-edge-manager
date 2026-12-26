@@ -19,6 +19,8 @@ data:
   ROUTE_SNAPSHOT_STATE_PATH: {{ .Values.routeSnapshot.statePath | quote }}
   ROUTE_SNAPSHOT_REFRESH_SECONDS: {{ .Values.routeSnapshot.refreshSeconds | quote }}
   ROUTE_SNAPSHOT_MAX_STALE_SECONDS: {{ .Values.routeSnapshot.maxStaleSeconds | quote }}
+  RECORDS_REPLICAS_JSON: {{ .Values.recordsReplicas.sources | toJson | quote }}
+  RECORDS_REPLICA_REFRESH_SECONDS: {{ .Values.recordsReplicas.refreshSeconds | quote }}
   SECONDARY_NAMESERVERS_BY_ZONE_JSON: {{ .Values.discovery.secondaryNameserversByZone | toJson | quote }}
   PROBE_USER_AGENT: {{ .Values.probe.userAgent | quote }}
   PUBLICATION_ENABLED: {{ .Values.publication.enabled | quote }}

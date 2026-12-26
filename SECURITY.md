@@ -5,7 +5,7 @@ also be backported when maintainers identify a broadly deployed older release;
 such a backport is announced in its GitHub Release notes.
 
 Please report vulnerabilities privately through
-[GitHub Security Advisories](https://github.com/public-edge/public-edge-manager/security/advisories/new).
+[GitHub Security Advisories](https://github.com/pillars-infra/public-edge-manager/security/advisories/new).
 Do not open a public issue containing exploit details, secrets, or production
 topology. Maintainers will acknowledge a report within seven days and will use
 the private advisory to coordinate validation, a CVE when applicable, a fixed

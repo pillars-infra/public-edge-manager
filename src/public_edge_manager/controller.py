@@ -32,6 +32,7 @@ INTERVAL = max(5, int(os.getenv("DISCOVERY_INTERVAL_SECONDS", "15")))
 PROBE_TIMEOUT = max(0.2, float(os.getenv("DISCOVERY_PROBE_TIMEOUT_SECONDS", "2")))
 DEFAULT_CAPACITY = max(1, int(os.getenv("DEFAULT_CAPACITY_MBPS", "100")))
 MINIMUM_CAPACITY = max(1, int(os.getenv("MINIMUM_CAPACITY_MBPS", "100")))
+MINIMUM_AUTHORITY_CAPACITY = max(1, int(os.getenv("MINIMUM_AUTHORITY_CAPACITY_MBPS", str(MINIMUM_CAPACITY))))
 EXCLUDED_NODE_NAMES = set(json.loads(os.getenv("EXCLUDED_NODE_NAMES_JSON", "[]")))
 EXCLUDED_AUTHORITY_NODE_NAMES = set(json.loads(os.getenv("EXCLUDED_AUTHORITY_NODE_NAMES_JSON", "[]")))
 CLUSTER_INVENTORY_NAMESPACE = os.getenv("CLUSTER_INVENTORY_NAMESPACE", "")
@@ -69,6 +70,13 @@ CF_SECRET_NAMESPACE = os.getenv("CF_SECRET_NAMESPACE", "")
 CF_SECRET_NAME = os.getenv("CF_SECRET_NAME", "")
 CF_SECRET_KEY = os.getenv("CF_SECRET_KEY", "CF_API_TOKEN")
 LEASE_NAME = os.getenv("LEASE_NAME", "public-edge-discovery")
+# A cycle (probes + Cloudflare) can exceed 30s; a lease shorter than
+# cycle + interval makes replicas alternate and lose in-memory hysteresis.
+LEASE_DURATION = max(30, int(os.getenv("LEASE_DURATION_SECONDS", str(INTERVAL * 6))))
+# Keep a previously qualified DNS authority delegated across transient probe
+# failures. Removing a delegation is cheap; re-adding it can be refused.
+AUTHORITY_GRACE = max(0, int(os.getenv("AUTHORITY_GRACE_SECONDS", "600")))
+_AUTHORITY_LAST_READY = {}
 LOCAL_CLUSTER_REF = os.getenv("LOCAL_CLUSTER_REF", "")
 LOCAL_INGRESS_SOURCES = json.loads(os.getenv("LOCAL_INGRESS_SOURCES_JSON", "[]"))
 LOCAL_INGRESS_MAX_AGE = float(os.getenv("LOCAL_INGRESS_MAX_AGE_SECONDS", "30"))
@@ -138,12 +146,13 @@ def node_ready(node):
                for item in node.get("status", {}).get("conditions", []))
 
 
-def dns_host_eligible(node, public_ip, uid):
+def dns_host_eligible(node, public_ip, uid, node_capacity):
     # Authoritative DNS must survive a transient Gateway listener failure.
     # Its DaemonSet uses this label for scheduling, so tying the label to a
     # probe of the same public delivery path can remove every DNS endpoint.
     return bool(node.get("metadata", {}).get("name") not in EXCLUDED_AUTHORITY_NODE_NAMES and
-                public_ip and uid and node_ready(node))
+                public_ip and uid and node_ready(node) and
+                node_capacity >= MINIMUM_AUTHORITY_CAPACITY)
 
 
 def dns_transport_ready(public_ip, zone, tcp, record_type=6):
@@ -158,20 +167,22 @@ def dns_transport_ready(public_ip, zone, tcp, record_type=6):
     return False
 
 
-def dns_authority_candidate(node, public_ip, uid, node_capacity, inventory=None):
-    """Qualify public DNS independently of ingress and fabric path evidence."""
-    if not (PARENT_ZONE and CHILD_ZONES and
-            dns_host_eligible(node, public_ip, uid)):
-        return None
+def delegated_dns_ready(public_ip):
     transports = [(public_ip, zone, tcp, 6) for zone in CHILD_ZONES for tcp in (False, True)]
     transports += [(public_ip, zone, tcp, 1) for zone in ADDRESS_ZONES for tcp in (False, True)]
     transports += [(public_ip, name, tcp, 1) for name in REQUIRED_ADDRESS_NAMES for tcp in (False, True)]
     # Run independent zone/transport checks together so the 2s timeout does
     # not multiply by the number of delegated zones during a partial outage.
     with ThreadPoolExecutor(max_workers=min(12, len(transports))) as executor:
-        results = executor.map(lambda args: dns_transport_ready(*args), transports)
-        ready = all(results)
-    if not ready:
+        return all(executor.map(lambda args: dns_transport_ready(*args), transports))
+
+
+def dns_authority_candidate(node, public_ip, uid, node_capacity, inventory=None):
+    """Qualify public DNS independently of ingress and fabric path evidence."""
+    if not (PARENT_ZONE and CHILD_ZONES and
+            dns_host_eligible(node, public_ip, uid, node_capacity)):
+        return None
+    if not delegated_dns_ready(public_ip):
         return None
     _, region = locality(node, inventory)
     return {"uid": uid, "ip": public_ip, "legacyNs": legacy_nameserver_name(uid),
@@ -217,14 +228,32 @@ def external_authority_candidate(authority, evidence=None):
             return None
         return {"uid": f"external:{authority['id']}", "ip": str(address), "legacyNs": nameserver,
                 "region": authority["region"], "capacity": authority.get("capacityMbps", 0)}
-    transports = [(str(address), zone, tcp, 6) for zone in CHILD_ZONES for tcp in (False, True)]
-    transports += [(str(address), zone, tcp, 1) for zone in ADDRESS_ZONES for tcp in (False, True)]
-    transports += [(str(address), name, tcp, 1) for name in REQUIRED_ADDRESS_NAMES for tcp in (False, True)]
-    with ThreadPoolExecutor(max_workers=min(12, len(transports))) as executor:
-        if not all(executor.map(lambda args: dns_transport_ready(*args), transports)):
-            return None
+    if not delegated_dns_ready(str(address)):
+        return None
     return {"uid": f"external:{authority['id']}", "ip": str(address), "legacyNs": nameserver,
             "region": authority["region"], "capacity": authority.get("capacityMbps", 0)}
+
+
+def peer_authority_candidate(edge):
+    """Admit an edge advertised by a peer cluster under the local node rule."""
+    metadata = edge.get("metadata", {})
+    spec = edge.get("spec", {})
+    endpoint = spec.get("endpoint", {})
+    if (metadata.get("labels", {}).get(f"{API_GROUP}/federated") != "true" or not PARENT_ZONE or
+            not CHILD_ZONES or not spec.get("enabled", True) or spec.get("draining", False) or
+            endpoint.get("type") != "PublicIP" or
+            spec.get("capacityMbps", 0) < MINIMUM_AUTHORITY_CAPACITY):
+        return None
+    try:
+        address = ipaddress.ip_address(endpoint["value"])
+    except (KeyError, ValueError):
+        return None
+    if address.version != 4 or not address.is_global or not delegated_dns_ready(str(address)):
+        return None
+    cluster = spec.get("discovery", {}).get("clusterRef", "")
+    return {"uid": f"peer:{cluster}/{metadata['name']}", "ip": str(address),
+            "legacyNs": f"ns-{metadata['name']}.{PARENT_ZONE}.",
+            "region": spec.get("region", "unknown"), "capacity": spec["capacityMbps"]}
 
 
 def assessment_by_node(payload):
@@ -516,8 +545,17 @@ def cloudflare(method, path, payload=None):
     body = None if payload is None else json.dumps(payload).encode()
     request = urllib.request.Request("https://api.cloudflare.com/client/v4" + path, data=body, method=method,
                                      headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=20) as response:
-        result = json.load(response)
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            result = json.load(response)
+    except urllib.error.HTTPError as exc:
+        try:
+            errors = json.loads(exc.read(4096) or b"{}").get("errors") or []
+        except ValueError:
+            errors = []
+        if any(isinstance(e, dict) and e.get("code") == 81045 for e in errors):
+            print("ALERT severity=critical reason=CloudflareRecordQuotaExceeded", flush=True)
+        raise RuntimeError(f"cloudflare {method} {path.split('?')[0]} HTTP {exc.code}: {errors}") from None
     if not result.get("success"):
         raise RuntimeError(result.get("errors"))
     return result["result"]
@@ -580,7 +618,7 @@ def acquire_lease():
         # Include resourceVersion so competing replicas cannot both acquire an
         # expired Lease from the same read. Kubernetes returns 409 to the loser.
         patch(path, {"metadata": {"resourceVersion": lease["metadata"]["resourceVersion"]},
-                     "spec": {"holderIdentity": POD_NAME, "leaseDurationSeconds": 30,
+                     "spec": {"holderIdentity": POD_NAME, "leaseDurationSeconds": LEASE_DURATION,
                               "renewTime": timestamp}})
     except urllib.error.HTTPError as exc:
         if exc.code == 409:
@@ -590,7 +628,7 @@ def acquire_lease():
         try:
             api(f"/apis/coordination.k8s.io/v1/namespaces/{NAMESPACE}/leases", "POST", {
                 "apiVersion": "coordination.k8s.io/v1", "kind": "Lease", "metadata": {"name": LEASE_NAME},
-                "spec": {"holderIdentity": POD_NAME, "leaseDurationSeconds": 30,
+                "spec": {"holderIdentity": POD_NAME, "leaseDurationSeconds": LEASE_DURATION,
                          "acquireTime": timestamp, "renewTime": timestamp},
             })
         except urllib.error.HTTPError as create_exc:
@@ -598,6 +636,22 @@ def acquire_lease():
                 return False
             raise
     return True
+
+
+def retain_recent_authorities(authorities, now):
+    """Return ready authorities plus ones that were ready within the grace window."""
+    for item in authorities:
+        _AUTHORITY_LAST_READY[item["uid"]] = (now, dict(item))
+    present = {item["uid"] for item in authorities}
+    result = list(authorities)
+    for uid, (seen, item) in sorted(_AUTHORITY_LAST_READY.items()):
+        if uid in present:
+            continue
+        if now - seen <= AUTHORITY_GRACE:
+            result.append(dict(item))
+        else:
+            del _AUTHORITY_LAST_READY[uid]
+    return result
 
 
 def reconcile():
@@ -622,6 +676,11 @@ def reconcile():
     ) if candidate]
     external_by_ip = {item["ip"]: item for item in external_candidates}
     authorities = list(external_candidates)
+    # An explicit external entry keeps its published nameserver name, also while unhealthy.
+    external_addresses = {item["address"] for item in EXTERNAL_AUTHORITIES if item.get("enabled", False)}
+    authorities += [candidate for candidate in (
+        peer_authority_candidate(edge) for edge in existing_items
+        if edge.get("spec", {}).get("endpoint", {}).get("value") not in external_addresses) if candidate]
     for node in nodes:
         name = node.get("metadata", {}).get("name", "")
         uid = node.get("metadata", {}).get("uid", "")
@@ -641,7 +700,7 @@ def reconcile():
         if public_ip in external_by_ip:
             authority = None
         patch_node_labels(node, gateway_ready,
-                          dns_host_eligible(node, public_ip, uid),
+                          dns_host_eligible(node, public_ip, uid, node_capacity),
                           bool(authority or public_ip in external_by_ip))
         if authority:
             authorities.append(authority)
@@ -651,6 +710,7 @@ def reconcile():
                                node_capacity, inventory)
         desired_names.add(desired["metadata"]["name"])
         reconcile_object(desired, existing)
+    authorities = retain_recent_authorities(authorities, time.time())
     if len({item["legacyNs"] for item in authorities}) != len(authorities):
         raise RuntimeError("duplicate public DNS nameserver among authorities")
     for name in set(existing) - desired_names:
@@ -695,6 +755,14 @@ def main():
     while True:
         try:
             reconcile()
+        except urllib.error.HTTPError as exc:
+            # Keep the upstream reason; a bare status hides which API refused the write.
+            try:
+                detail = exc.read(1024).decode(errors="replace")
+            except Exception:
+                detail = ""
+            print(json.dumps({"reconcileError": "HTTPError", "status": exc.code,
+                              "url": exc.geturl(), "body": detail}), flush=True)
         except Exception as exc:
             print(f"reconcile error={type(exc).__name__}: {exc}", flush=True)
         time.sleep(INTERVAL)

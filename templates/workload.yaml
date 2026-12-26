@@ -61,6 +61,10 @@ spec:
           volumeMounts:
             - {name: records, mountPath: /etc/public-edge-records, readOnly: true}
             - {name: runtime, mountPath: /etc/public-edge-runtime, readOnly: true}
+            {{- if .Values.recordsReplicas.sources }}
+            - {name: replica-keys, mountPath: /etc/public-edge-replica-keys, readOnly: true}
+            - {name: replica-state, mountPath: /var/lib/public-edge-replicas}
+            {{- end }}
             {{- if .Values.dns.transfer.xot.tlsSecretRef }}
             - {name: xot-tls, mountPath: /etc/public-edge-xot, readOnly: true}
             {{- end }}
@@ -85,6 +89,12 @@ spec:
           configMap: {name: {{ include "public-edge-manager.name" . }}-records}
         - name: runtime
           configMap: {name: {{ .Values.runtime.configMapName }} }
+        {{- if .Values.recordsReplicas.sources }}
+        - name: replica-keys
+          configMap: {name: {{ required "recordsReplicas.publicKeysConfigMap is required" .Values.recordsReplicas.publicKeysConfigMap }}}
+        - name: replica-state
+          emptyDir: {sizeLimit: 16Mi}
+        {{- end }}
         {{- if .Values.dns.transfer.xot.tlsSecretRef }}
         - name: xot-tls
           secret: {secretName: {{ .Values.dns.transfer.xot.tlsSecretRef }}}

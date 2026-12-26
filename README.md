@@ -1,14 +1,17 @@
 # Public Edge Manager
 
+**English** · [简体中文](README.zh-CN.md)
+
 For per-cluster automatic Service capability publication, see
 [local ingress publication](docs/local-ingress-publication.md).
 
-[简体中文](README.zh-CN.md)
 
-[![CI](https://github.com/public-edge/public-edge-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/public-edge/public-edge-manager/actions/workflows/ci.yml)
-[![Security governance](https://github.com/public-edge/public-edge-manager/actions/workflows/security.yml/badge.svg)](https://github.com/public-edge/public-edge-manager/actions/workflows/security.yml)
-[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/public-edge/public-edge-manager/badge)](https://securityscorecards.dev/viewer/?uri=github.com/public-edge/public-edge-manager)
-[![License](https://img.shields.io/github/license/public-edge/public-edge-manager)](LICENSE)
+**[Website](https://pbedge.org)** · [Docs](https://pbedge.org/wiki/) · [Wiki](https://github.com/pillars-infra/public-edge-manager/wiki) · [Discussions](https://github.com/pillars-infra/public-edge-manager/discussions) · [Releases](https://github.com/pillars-infra/public-edge-manager/releases)
+
+[![CI](https://github.com/pillars-infra/public-edge-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/pillars-infra/public-edge-manager/actions/workflows/ci.yml)
+[![Security governance](https://github.com/pillars-infra/public-edge-manager/actions/workflows/security.yml/badge.svg)](https://github.com/pillars-infra/public-edge-manager/actions/workflows/security.yml)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/pillars-infra/public-edge-manager/badge)](https://securityscorecards.dev/viewer/?uri=github.com/pillars-infra/public-edge-manager)
+[![License](https://img.shields.io/github/license/pillars-infra/public-edge-manager)](LICENSE)
 
 Public Edge Manager is an open-source Kubernetes controller and authoritative
 DNS service for choosing which public ingress edge should serve a request.
@@ -46,8 +49,8 @@ cp examples/values-example.yaml values-production.yaml
 # Edit values-production.yaml for your delegated zone, nameservers and services.
 
 helm install public-edge-manager \
-  oci://ghcr.io/public-edge/charts/public-edge-manager \
-  --version 0.8.15 \
+  oci://ghcr.io/pillars-infra/charts/public-edge-manager \
+  --version 0.8.23 \
   --namespace public-edge-system --create-namespace \
   --values values-production.yaml
 ```
@@ -127,23 +130,26 @@ performance benchmark or a representation of production traffic.
 ## Documentation
 
 Detailed documentation lives in the
-[project Wiki](https://github.com/public-edge/public-edge-manager/wiki):
+[project Wiki](https://github.com/pillars-infra/public-edge-manager/wiki):
 
-- [Architecture and decision model](https://github.com/public-edge/public-edge-manager/wiki/Architecture-and-decision-model)
-- [Installation and configuration](https://github.com/public-edge/public-edge-manager/wiki/Installation-and-configuration)
-- [Operations and security](https://github.com/public-edge/public-edge-manager/wiki/Operations-and-security)
-- [Releases and artifact verification](https://github.com/public-edge/public-edge-manager/wiki/Releases-and-artifact-verification)
+- [Architecture and decision model](https://github.com/pillars-infra/public-edge-manager/wiki/Architecture-and-decision-model)
+- [Installation and configuration](https://github.com/pillars-infra/public-edge-manager/wiki/Installation-and-configuration)
+- [Operations and security](https://github.com/pillars-infra/public-edge-manager/wiki/Operations-and-security)
+- [Releases and artifact verification](https://github.com/pillars-infra/public-edge-manager/wiki/Releases-and-artifact-verification)
+
+Wiki pages are reviewed in [`wiki/`](wiki/) and mirrored to the Wiki and to
+[pbedge.org/wiki](https://pbedge.org/wiki/) on merge.
 
 The machine-readable list of everything this repository publishes is
 [`artifacts.json`](artifacts.json). See
-[GitHub Releases](https://github.com/public-edge/public-edge-manager/releases)
+[GitHub Releases](https://github.com/pillars-infra/public-edge-manager/releases)
 for signed release manifests and immutable package identities.
 
 ## Project links
 
-- [Supply chain and multi-node simulation project](https://github.com/orgs/public-edge/projects/1)
-- [Helm and container packages](https://github.com/orgs/public-edge/packages)
-- [Issues](https://github.com/public-edge/public-edge-manager/issues)
+- [Supply chain and multi-node simulation project](https://github.com/orgs/pillars-infra/projects/1)
+- [Helm and container packages](https://github.com/orgs/pillars-infra/packages)
+- [Issues](https://github.com/pillars-infra/public-edge-manager/issues)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy and private reporting](SECURITY.md)
 - [Apache-2.0 license](LICENSE)
@@ -203,3 +209,83 @@ definition before publishing any DNS record. This rejects legacy/unbound
 candidates and disables literal global fallbacks even before the first reference
 refresh, so bootstrap cannot masquerade as verified federation. The default
 remains false for existing services; migrate production definitions explicitly.
+
+## Independent API and artifacts
+
+[Released native API, CLI and Helm charts](https://github.com/pillars-infra/public-edge-manager/releases/tag/api-v0.1.0-candidate.1) · [OpenAPI JSON](https://github.com/pillars-infra/public-edge-manager/releases/download/api-v0.1.0-candidate.1/openapi.json)
+
+![Artifact/schema/source checks](https://github.com/pillars-infra/public-edge-manager/actions/workflows/component-health.yml/badge.svg)
+
+This workflow badge covers scoped artifact integrity, document and source behavior
+checks; it is not a deployed API availability badge. See
+[delivery/status/README.md](delivery/status/README.md) and the run's JSON for exact
+source, dates and coverage. Customer live API configuration is optional and absent
+configuration remains unknown; Artifact Hub/OCI availability is a separate check.
+Scalar documentation is embedded at the running API's /docs, not a claimed hosted
+public playground. Network integration consumes these immutable owner artifacts.
+
+### Independent UDP transit for Among
+
+PublicEdge can expose customer-selected edge nodes without enabling DNS or
+terminating Among's end-to-end QUIC identity. Render or install with
+`examples/udp-transit.yaml`, replacing the example nodes, upstream and permitted
+source CIDRs. Configure Among's peer endpoint candidates with those edge
+addresses and the transit listen port. Each client flow retains its own upstream
+UDP socket; idle flows expire after 60 seconds. Among owns authentication,
+authorization and reconnection. PublicEdge owns only the L4 transit workload.
+The upstream must be reachable without an established Among session.
+
+### Live TLS management entry
+
+With discovery enabled, configure the management hostname in
+`redirector.sniRoutes` as its static baseline. Under
+`redirector.runtimeSni[hostname]`, bind installation-specific aliases to
+upstreams with a host and port. Both upstreams must terminate TLS for the
+same hostname and serve the same runtime UID. Keep a separate recovery
+hostname exclusively in the static map.
+
+Use the existing `route.set` plan with service `sni:<lowercase-hostname>`
+and one path object containing only `via` set to an approved alias. After
+applying the reviewed plan, allow for ConfigMap projection and the one-second
+refresh. Verify a fresh TLS connection on every ingress node with a distinct
+backend receipt. Existing sessions keep their upstream. A saved
+`runtime.restore` plan restores the previous selection when applied, or
+`route.delete` removes the override and restores the static baseline.
+
+An unknown alias or malformed selection retains the last valid map in
+memory. On cold start the fallback is the static baseline. A persisted plan
+alone does not establish that a redirector accepted the selection.
+
+### Verify a management route change
+
+Before changing the route that serves the API, save a private `runtime-export`
+and test an independent recovery endpoint for the same target UID. Keep the
+reviewed plan file. After applying it, use the changed public endpoint:
+
+```sh
+edgectl-http --profile "$PUBLIC_PROFILE" verify-entry "$OPERATION_ID" --plan-file "$PLAN"
+```
+
+This reads the operation and status over HTTPS and compares the active runtime
+with the reviewed plan. It does not establish which proxy served a cached or
+unchanged route. Check the customer backend separately with a unique request
+and correlate its receipt with network observations. If the entry fails,
+use the recovery profile to review a fresh `runtime-restore` plan for the backup,
+check for concurrent changes before applying, and verify the restored endpoint.
+
+### When HAProxy already owns TCP 443
+
+Set `redirector.mode=behind-proxy` and define exact lowercase
+`redirector.sniRoutes` hostnames. This selects a private redirector Deployment
+and the ClusterIP Service `public-edge-manager-private-entry:8443`. The
+redirector uses no host ports or service account token. It requires no
+Gateway discovery and closes connections with unknown or missing SNI.
+The default `node` mode still uses the original host listeners.
+
+Keep the existing HAProxy frontend. Forward only the chosen names in TCP
+passthrough mode, preserving the original TLS ClientHello without a PROXY
+protocol header. Point its backend at the private Service in the release
+namespace. Configure the upstreams with direct backend addresses to avoid
+sending traffic back to the public listener. Keep existing unmatched traffic
+and the recovery path independent. Validate a new TLS connection per hostname
+before directing customer traffic to this backend.
