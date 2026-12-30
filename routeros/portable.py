@@ -24,6 +24,13 @@ MAX_AGE = max(300, int(CONFIG.get("bundleMaxAgeSeconds", 86400)))
 FRESHNESS_MARKER = Path("/dev/shm/portable-bundle-fresh")
 
 
+def node_name():
+    name = CONFIG.get("nodeName")
+    if not name:
+        raise RuntimeError("nodeName is required in the authority config: give this router its own name")
+    return name
+
+
 def canonical(payload):
     return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
 
@@ -123,6 +130,7 @@ def refresh_loop():
 
 
 def main():
+    name = node_name()
     try:
         fetch_once()
     except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -142,11 +150,11 @@ def main():
         "RUNTIME_FILE": str(DATA / "runtime.json"),
         "NAMESERVERS_FILE": str(DATA / "nameservers.json"),
         "CANDIDATES_FILE": str(DATA / "candidates.json"),
-        "NODE_NAME": CONFIG.get("nodeName", "routeros-r640"),
+        "NODE_NAME": name,
         "BIND_ADDRESS": CONFIG.get("listenAddress", "0.0.0.0"),
         "DNS_PORT": str(CONFIG.get("listenPort", 53)),
         "HTTP_PORT": str(CONFIG.get("healthPort", 8080)),
-        "SOA_RNAME": CONFIG.get("soaRname", "hostmaster.re8ch.com."),
+        "SOA_RNAME": CONFIG.get("soaRname", "hostmaster.invalid."),
         "CLIENT_AREA_CIDRS_JSON": json.dumps(json.loads((DATA / "policy.json").read_text())["clientAreaCidrs"]),
         "FABRIC_BUNDLE_FILE": str(DATA / "fabric.json"),
         "FABRIC_EVIDENCE_MODE": json.loads((DATA / "policy.json").read_text())["fabricEvidenceMode"],

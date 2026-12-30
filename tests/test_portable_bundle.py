@@ -33,6 +33,19 @@ def sample_payload():
     }
 
 
+def test_router_needs_its_own_name(tmp_path, monkeypatch):
+    module = portable(tmp_path, monkeypatch)
+    with pytest.raises(RuntimeError, match="nodeName is required"):
+        module.main()
+
+
+def test_defaults_name_no_customer():
+    folder = Path(__file__).parents[1] / "routeros"
+    for name in ("portable.py", "authority.example.json"):
+        text = (folder / name).read_text().lower()
+        assert "re8ch" not in text and "r640" not in text, name
+
+
 def test_signed_bundle_rejects_tampering_and_stale_data(tmp_path, monkeypatch):
     module = portable(tmp_path, monkeypatch)
     key = b"test-key" * 8
