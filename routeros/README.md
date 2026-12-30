@@ -19,7 +19,8 @@ DNS authority. `/healthz` becomes 503 after the publication age limit;
 
 Build with `docker buildx build --platform linux/arm/v7 -f routeros/Dockerfile .`.
 Mount `authority.example.json` as `/config/authority.json` after replacing the
-example URL, and mount the HMAC key separately as `/config/bundle.key`. Mount a
+example URL, `nodeName` (required, unique to this router) and `soaRname` (the contact
+for your zones), and mount the HMAC key separately as `/config/bundle.key`. Mount a
 writable `/state` tmpfs for live data and a small writable `/data` directory
 for the last signed checkpoint. Keep the publisher
 restricted to the RouterOS container over a private path; for a plain HTTP

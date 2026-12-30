@@ -2,7 +2,7 @@
   "listenAddress": "0.0.0.0",
   "listenPort": 53,
   "healthPort": 8080,
-  "nodeName": "routeros-r640",
+  "nodeName": "routeros-1",
   "bundleUrl": "https://bundle.example.com/v1/authority-bundle",
   "bundleKeyFile": "/config/bundle.key",
   "bundleDirectory": "/state",
