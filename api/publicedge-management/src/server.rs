@@ -188,6 +188,7 @@ fn patch(t: &Value, desired: &Value, records: Option<&Value>) -> Value {
     }
     p
 }
+mod evidence;
 async fn status(State(a): State<App>, h: HeaderMap) -> Result<Response> {
     principal(&a, &h, false)?;
     let cm = a.read().await?;
@@ -562,6 +563,7 @@ async fn run() -> std::result::Result<(), String> {
             "/healthz",
             get(|| async { Json(json!({"status":"alive"})) }),
         )
+        .route("/v1/verification/dns/{name}", get(evidence::verify))
         .route("/v1/status", get(status))
         .route("/v1/doctor", get(doctor))
         .route("/v1/runtime/export", get(export))
