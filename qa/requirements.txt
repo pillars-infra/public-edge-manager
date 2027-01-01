@@ -6,7 +6,7 @@ graphql-core==3.3.2
 harfile==0.7.1
 hypothesis==6.170.28
 hypothesis-graphql==0.13.7
-idna==3.21
+idna==3.22
 iniconfig==2.3.1
 jsonschema_rs==0.64.1
 markdown-it-py==4.3.0
