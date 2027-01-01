@@ -1,0 +1,41 @@
+{
+  "namespace": "pillars-system",
+  "answers": {
+    "pillars-system": "installation.namespace",
+    "pillars-authority-placeholder.invalid.": "publicedge.nameserver"
+  },
+  "placeholders": ["pillars-node-placeholder"],
+  "components": {
+    "publicedge-runtime": {
+      "chart": ".",
+      "image": "runtime",
+      "values": {
+        "enabled": true, "nameservers": ["pillars-authority-placeholder.invalid."],
+        "records": {"managedEmpty": true}, "discovery": {"enabled": false},
+        "workload": {"hostNetwork": false, "nodeNames": ["pillars-node-placeholder"], "maxUnavailable": 1},
+        "globalping": {"enabled": false}
+      },
+      "initOnce": ["ConfigMap/public-edge-runtime"],
+      "exclude": ["*/public-edge-manager-cli*"],
+      "add": [{
+        "apiVersion": "v1", "kind": "Service",
+        "metadata": {"name": "publicedge-runtime", "namespace": "pillars-system"},
+        "spec": {
+          "selector": {"app.kubernetes.io/name": "public-edge-manager"},
+          "ports": [{"name": "dns-udp", "protocol": "UDP", "port": 53, "targetPort": 53},
+                    {"name": "dns-tcp", "protocol": "TCP", "port": 53, "targetPort": 53},
+                    {"name": "http", "port": 8080, "targetPort": 8080}]
+        }
+      }],
+      "bind": [{"to": "DaemonSet", "jsonPointer": "/spec/template/spec/affinity", "input": "cluster.publicEdgeAffinity"}]
+    },
+    "publicedge-api": {
+      "chart": "charts/publicedge-api",
+      "image": "api",
+      "values": {
+        "auth": {"existingSecret": "publicedge-api-auth"}, "tls": {"existingSecret": "publicedge-api-tls"},
+        "target": {"runtimeConfigMap": "public-edge-runtime"}
+      }
+    }
+  }
+}
