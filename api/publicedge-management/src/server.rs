@@ -188,6 +188,18 @@ fn patch(t: &Value, desired: &Value, records: Option<&Value>) -> Value {
     }
     p
 }
+mod diagnostics;
+
+async fn diagnostics_read(
+    State(a): State<App>,
+    h: HeaderMap,
+    axum::extract::RawQuery(q): axum::extract::RawQuery,
+) -> axum::response::Response {
+    if let Err(e) = principal(&a, &h, true) {
+        return e.into_response();
+    }
+    axum::response::IntoResponse::into_response(diagnostics::snapshot(q.as_deref()))
+}
 async fn status(State(a): State<App>, h: HeaderMap) -> Result<Response> {
     principal(&a, &h, false)?;
     let cm = a.read().await?;
@@ -572,6 +584,8 @@ async fn run() -> std::result::Result<(), String> {
         .route("/v1/plans", post(plan))
         .route("/v1/operations", post(operate))
         .route("/v1/operations/{id}", get(operation))
+        .route_layer(axum::middleware::from_fn(diagnostics::observe))
+        .route("/v1/diagnostics", get(diagnostics_read))
         .route("/openapi.json", get(openapi))
         .route("/docs", get(docs))
         .route("/docs/", get(docs))
